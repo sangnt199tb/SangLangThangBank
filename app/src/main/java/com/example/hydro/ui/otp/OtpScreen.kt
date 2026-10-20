@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -82,8 +83,8 @@ private fun OtpContent(
             .verticalScroll(rememberScrollState()),
     ) {
         BrandHeader(
-            title = "Xác thực số điện thoại",
-            subtitle = "Nhập mã OTP gồm $OTP_LENGTH chữ số chúng tôi vừa gửi qua tin nhắn SMS.",
+            title = "Xác thực OTP",
+            subtitle = "Nhập mã OTP gồm $OTP_LENGTH chữ số chúng tôi vừa gửi tới email của bạn.",
             onBack = onBack,
         )
 
@@ -104,12 +105,12 @@ private fun OtpContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "Mã OTP đã được gửi đến số",
+                        text = "Mã OTP đã được gửi đến email",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = maskPhone(state.phone),
+                        text = state.recipient,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp),
@@ -130,7 +131,7 @@ private fun OtpContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 12.dp)
-                            .height(40.dp),
+                            .heightIn(min = 40.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         val message = state.error ?: state.info
@@ -172,7 +173,7 @@ private fun OtpContent(
             }
 
             Text(
-                text = "Không chia sẻ mã OTP cho bất kỳ ai, kể cả nhân viên ngân hàng.\n(Bản demo: dùng mã $DEMO_OTP)",
+                text = "Không chia sẻ mã OTP cho bất kỳ ai, kể cả nhân viên ngân hàng.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -221,6 +222,7 @@ private fun OtpPreview() {
         OtpContent(
             state = OtpUiState(
                 phone = "0912345678",
+                recipient = "ng***@example.com",
                 code = "123",
                 resendCountdown = 45,
             ),

@@ -1,14 +1,17 @@
 package com.example.hydro.ui.nfc
 
+import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hydro.data.ekyc.CccdChipReader
+import com.example.hydro.data.ekyc.ChipAccessKey
 import com.example.hydro.data.ekyc.ChipReadException
+import com.example.hydro.data.ekyc.ChipReadStep
 import com.example.hydro.data.ekyc.EkycSession
-import com.example.hydro.data.ekyc.MockCccdChipReader
+import com.example.hydro.data.ekyc.XVerifyChipReader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,7 +19,7 @@ import kotlinx.coroutines.launch
 
 /** Các bước của màn quét chip. */
 enum class NfcPhase {
-    /** Chưa quét: hiện hướng dẫn và nút "Bắt đầu quét". */
+    /** Chưa quét: hiện ô nhập thông tin mở chip, hướng dẫn và nút "Bắt đầu quét". */
     IDLE,
 
     /** Đang chờ khách áp thẻ vào lưng điện thoại. */
@@ -29,37 +32,93 @@ enum class NfcPhase {
 }
 
 data class NfcScanUiState(
+    /** Thông tin mở chip, ngày giữ dạng 8 chữ số "ddMMyyyy". */
+    val idNumber: String = "",
+    val dateOfBirth: String = "",
+    val expiryDate: String = "",
+    val idNumberError: String? = null,
+    val dateOfBirthError: String? = null,
+    val expiryDateError: String? = null,
     val phase: NfcPhase = NfcPhase.IDLE,
     val progress: Int = 0,
+    val step: ChipReadStep = ChipReadStep.CONNECTING,
     val error: String? = null,
-    /** Đọc xong, chuyển sang màn xác nhận thông tin. */
+    /** Đọc xong, chuyển sang màn tiếp theo. */
     val isCompleted: Boolean = false,
 ) {
     val isScanning: Boolean get() = phase == NfcPhase.WAITING || phase == NfcPhase.READING
 }
 
 /**
- * ViewModel màn quét chip CCCD. Việc đọc chip giao cho [reader].
- * Hiện dùng bản giả lập; có SDK GTEL thì đổi giá trị mặc định của [reader].
+ * ViewModel màn quét chip CCCD. Việc đọc chip giao cho [reader] (SDK xVerify).
+ * Muốn thử luồng khi không có thẻ thì đổi [reader] sang `MockCccdChipReader()`.
  */
-class NfcScanViewModel(
-    private val reader: CccdChipReader = MockCccdChipReader(),
-) : ViewModel() {
+class NfcScanViewModel(application: Application) : AndroidViewModel(application) {
 
-    var uiState by mutableStateOf(NfcScanUiState())
+    private val reader: CccdChipReader = XVerifyChipReader(application)
+
+    var uiState by mutableStateOf(
+        EkycSession.chipKey.let { key ->
+            NfcScanUiState(
+                idNumber = key?.idNumber.orEmpty(),
+                dateOfBirth = key?.dateOfBirth.orEmpty(),
+                expiryDate = key?.expiryDate.orEmpty(),
+            )
+        },
+    )
         private set
 
     private var scanJob: Job? = null
 
-    fun startScan() {
+    fun onIdNumberChange(value: String) {
         if (uiState.isScanning) return
+        uiState = uiState.copy(
+            idNumber = ChipKeyValidator.digitsOnly(value, ChipKeyValidator.ID_NUMBER_LENGTH),
+            idNumberError = null,
+        )
+    }
 
-        uiState = NfcScanUiState(phase = NfcPhase.WAITING)
+    fun onDateOfBirthChange(value: String) {
+        if (uiState.isScanning) return
+        uiState = uiState.copy(
+            dateOfBirth = ChipKeyValidator.digitsOnly(value, ChipKeyValidator.DATE_LENGTH),
+            dateOfBirthError = null,
+        )
+    }
+
+    fun onExpiryDateChange(value: String) {
+        if (uiState.isScanning) return
+        uiState = uiState.copy(
+            expiryDate = ChipKeyValidator.digitsOnly(value, ChipKeyValidator.DATE_LENGTH),
+            expiryDateError = null,
+        )
+    }
+
+    fun startScan() {
+        val state = uiState
+        if (state.isScanning) return
+
+        val idNumberError = ChipKeyValidator.validateIdNumber(state.idNumber)
+        val dateOfBirthError = ChipKeyValidator.validateDate(state.dateOfBirth, "Ngày sinh")
+        val expiryDateError = ChipKeyValidator.validateDate(state.expiryDate, "Ngày hết hạn")
+        if (listOf(idNumberError, dateOfBirthError, expiryDateError).any { it != null }) {
+            uiState = state.copy(
+                idNumberError = idNumberError,
+                dateOfBirthError = dateOfBirthError,
+                expiryDateError = expiryDateError,
+            )
+            return
+        }
+
+        val key = ChipAccessKey(state.idNumber, state.dateOfBirth, state.expiryDate)
+        EkycSession.chipKey = key
+        uiState = state.copy(phase = NfcPhase.WAITING, progress = 0, step = ChipReadStep.CONNECTING, error = null)
         scanJob = viewModelScope.launch {
             try {
                 val info = reader.read(
+                    key = key,
                     onCardDetected = { uiState = uiState.copy(phase = NfcPhase.READING) },
-                    onProgress = { uiState = uiState.copy(progress = it) },
+                    onProgress = { percent, step -> uiState = uiState.copy(progress = percent, step = step) },
                 )
                 EkycSession.citizenInfo = info
                 uiState = uiState.copy(phase = NfcPhase.SUCCESS, progress = 100)
@@ -80,7 +139,7 @@ class NfcScanViewModel(
 
     fun cancelScan() {
         scanJob?.cancel()
-        uiState = NfcScanUiState()
+        uiState = uiState.copy(phase = NfcPhase.IDLE, progress = 0, error = null)
     }
 
     /** Ở bước thành công, khách quay lại màn này rồi bấm "Tiếp tục". */
@@ -92,12 +151,4 @@ class NfcScanViewModel(
     fun onCompletedHandled() {
         uiState = uiState.copy(isCompleted = false)
     }
-}
-
-/** Dòng mô tả đang đọc phần nào của chip, theo phần trăm tiến độ. */
-fun readingStepLabel(progress: Int): String = when {
-    progress < 30 -> "Đang kết nối với chip..."
-    progress < 60 -> "Đang đọc thông tin cá nhân..."
-    progress < 90 -> "Đang đọc ảnh chân dung..."
-    else -> "Đang kiểm tra tính toàn vẹn dữ liệu..."
 }

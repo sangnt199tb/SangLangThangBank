@@ -6,7 +6,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.delay
+import com.example.hydro.data.api.ApiException
+import com.example.hydro.data.ekyc.ChipAccessKey
+import com.example.hydro.data.ekyc.EkycSession
+import com.example.hydro.data.onboarding.OnboardingRepository
+import com.example.hydro.data.onboarding.toChipKeyDate
 import kotlinx.coroutines.launch
 
 /** Hai mặt của thẻ CCCD, chụp theo đúng thứ tự này. */
@@ -23,6 +27,8 @@ data class IdCaptureUiState(
     /** Ảnh vừa chụp, chờ khách xem lại rồi bấm "Dùng ảnh này" hoặc "Chụp lại". */
     val pendingPhoto: ImageBitmap? = null,
     val cameraError: String? = null,
+    /** Lỗi khi gửi ảnh hoặc đọc thông tin thẻ, hiện phía trên nút "Tiếp tục". */
+    val error: String? = null,
     val isSubmitting: Boolean = false,
     val isSubmitted: Boolean = false,
 ) {
@@ -76,17 +82,42 @@ class IdCaptureViewModel : ViewModel() {
         }
         // Còn mặt nào chưa chụp thì chuyển luôn sang chụp mặt đó, đủ rồi thì đóng camera
         val nextSide = IdSide.entries.firstOrNull { updated.photoOf(it) == null }
-        uiState = updated.copy(cameraSide = nextSide, pendingPhoto = null)
+        uiState = updated.copy(cameraSide = nextSide, pendingPhoto = null, error = null)
     }
 
+    /** Gửi ảnh 2 mặt (API 5) rồi để server đọc thông tin trên thẻ (API 6, có thể mất 1-2 phút). */
     fun submit() {
-        if (!uiState.canSubmit) return
+        val state = uiState
+        if (!state.canSubmit) return
+        val front = state.front ?: return
+        val back = state.back ?: return
 
-        uiState = uiState.copy(isSubmitting = true)
+        uiState = state.copy(isSubmitting = true, error = null)
         viewModelScope.launch {
-            // TODO: thay bằng lời gọi API tải ảnh 2 mặt lên, server đọc thông tin trên thẻ (OCR)
-            delay(1500)
-            uiState = uiState.copy(isSubmitting = false, isSubmitted = true)
+            try {
+                OnboardingRepository.uploadIdCard(front, back)
+                val idCard = OnboardingRepository.readIdCard()
+                // Số CCCD, ngày sinh, ngày hết hạn dùng để mở chip: màn quét chip tự điền sẵn
+                EkycSession.chipKey = ChipAccessKey(
+                    idNumber = idCard.idNumber.orEmpty(),
+                    dateOfBirth = toChipKeyDate(idCard.dateOfBirth),
+                    expiryDate = toChipKeyDate(idCard.expiryDate),
+                )
+                uiState = uiState.copy(isSubmitting = false, isSubmitted = true)
+            } catch (e: ApiException) {
+                // Server báo ảnh mặt nào bị lỗi thì bỏ ảnh đó để khách chụp lại
+                val badSide = when (e.stringDetail("side")) {
+                    "FRONT" -> IdSide.FRONT
+                    "BACK" -> IdSide.BACK
+                    else -> null
+                }
+                uiState = uiState.copy(
+                    isSubmitting = false,
+                    error = e.displayMessage,
+                    front = if (badSide == IdSide.FRONT) null else uiState.front,
+                    back = if (badSide == IdSide.BACK) null else uiState.back,
+                )
+            }
         }
     }
 

@@ -1,26 +1,75 @@
-# SangLangThangBank
+# HUST Bank
 
-App Android học tập: luồng mở tài khoản ngân hàng trực tuyến (onboarding). Tên app lấy theo tên chủ dự án (Sang), làm cho vui. Người làm dự án mới học Android. Hãy giải thích bằng tiếng Việt, dễ hiểu, kèm hướng dẫn thao tác trong Android Studio.
+App Android học tập: luồng mở tài khoản ngân hàng trực tuyến (onboarding). Tên app là "HUST Bank" (đổi từ "SangLangThangBank" ngày 7/10/2026; repo GitHub và file APK cũ vẫn mang tên cũ). Người làm dự án mới học Android. Hãy giải thích bằng tiếng Việt, dễ hiểu, kèm hướng dẫn thao tác trong Android Studio.
+
+## Nhật ký công việc theo ngày
+Từ 8/10/2026, **mỗi ngày làm việc tạo một file mới** `docs/nhat-ky/YYYY-MM-DD.md` (người dùng yêu cầu): tóm tắt, việc đã làm, trạng thái cuối ngày, việc tiếp theo. Cuối buổi (khi người dùng nói dừng) thì ghi file của ngày đó. Đầu phiên mới thì đọc file nhật ký gần nhất. Các ngày trước 8/10/2026 ghi ngay trong file này (mục "Việc đã làm ngày 7/10/2026" và các mục cũ).
+
+## Tiếp tục phiên sau (ghi cuối ngày 13/10/2026)
+**Git:** mọi thay đổi từ commit `078a031` đến nay **chưa commit**, người dùng dặn không commit. File SDK `app/libs/xverifysdk-release.aar` bị `.gitignore` chặn, không bao giờ commit. Build và 53 unit test đều qua ở trạng thái cuối ngày 13/10/2026.
+
+**Ngày 13/10/2026: popup báo lỗi BE** (chi tiết: `docs/nhat-ky/2026-10-13.md`). Lỗi BE có mã lỗi thì hiện popup theo ngôn ngữ điện thoại, bấm "Tôi đã hiểu" về màn Đăng nhập. Riêng xác thực OTP: sai còn lượt thì nhập lại trên màn, quá số lần mới về Đăng nhập. Chưa thử trên điện thoại.
+
+**Ngày 8/10/2026: ghép 9 API mở tài khoản thật của BE** (chi tiết: `docs/nhat-ky/2026-10-08.md`). Đã cài lên điện thoại nhưng chưa chạy thử với BE thật vì BE chưa bật. Việc tiếp theo:
+1. Chạy thử cả luồng trên điện thoại với BE thật (xem mục **Gọi API của BE**), sửa lỗi phát sinh.
+2. Ghép API đăng nhập và màn chính (`auth-api.md`, `customer-api.md` trong repo BE). Hiện đăng nhập và màn chính vẫn giả lập.
+
+Người dùng tập trung làm BE là chính, giao diện app hiện tại coi như đã ổn, không làm thêm màn mới nếu không được yêu cầu.
+
+## Gọi API của BE
+- **Tài liệu API thật nằm ở repo BE** `D:\code\ebank-system\docs\api\`: `onboarding-ban-giao-fe.md` (tóm tắt cho FE, người dùng dặn đọc file này trước; bản sao ở `D:\code\fe\`), `onboarding-api.md` v3 (đặc tả chính, bảng mã lỗi `HYD-35-xxx`), `onboarding-api-curl.md`, `auth-api.md`, `customer-api.md`. File `docs/api/onboarding-api.md` trong repo app là bản nháp v1 cũ, đã ghi chú là không dùng nữa.
+- Thư viện: Retrofit 3.0.0 + converter Gson, OkHttp 4.12.0, Gson 2.13.1. Code trong `data/api/`:
+  - `ApiClient`: tạo Retrofit, tự gắn header `X-Request-Id` (UUID mới mỗi lần gọi), `X-Device-Id` (sinh một lần, lưu SharedPreferences `api`/`device_id`), `X-App-Version` (= `versionName`). Timeout đọc theo bảng của BE (`readTimeoutSeconds`: OCR, so khớp khuôn mặt 120 giây; tải ảnh CCCD, tạo tài khoản, gửi OTP 60 giây; còn lại 30 giây). `ApiClient.init(context)` gọi trong `MainActivity.onCreate`.
+  - `ApiException`: mọi lỗi (server trả lỗi, mất mạng, quá giờ) đổi thành lớp này. App xử lý theo `code`, hiện `displayMessage` (= `message.vi` + "Mã lỗi: HYD-..."). Lỗi mạng có `code` = `NETWORK_ERROR`. `intDetail`, `stringDetail`, `fieldError` đọc `details`.
+  - **Popup lỗi BE (13/10/2026, người dùng yêu cầu):** mọi lỗi BE có `errorCode` (`HYD-...`), ở bất kỳ API nào, đều được `apiCall` đưa vào `BackendErrors` (giữ lỗi đầu tiên). `AppNavHost` hiện `BackendErrorDialog` (`ui/components/`): câu `message.vi` hoặc `message.en` kèm "Mã lỗi"/"Error code" theo ngôn ngữ điện thoại (`ApiException.popupMessage`), không đóng bằng Back được. Bấm "Tôi đã hiểu"/"I understand" thì `EkycSession.clear()` và về màn Đăng nhập (Back về Welcome). Mọi API đều vậy, kể cả lỗi sửa được (captcha sai...), người dùng đã chọn vậy. **Riêng API 4 Xác thực OTP làm theo đặc tả:** `OTP_INVALID` (còn lượt) và `OTP_EXPIRED` (`OTP_RETRYABLE_CODES`, truyền qua tham số `inlineCodes` của `apiCall`) hiện ngay trên màn OTP để nhập lại/gửi lại mã; `OTP_LOCKED` (sai quá số lần) mới hiện popup và về Đăng nhập. API 3 Gửi OTP vẫn theo popup. Lỗi mạng (`NETWORK_ERROR`, không có mã) vẫn hiện trên màn như cũ.
+  - `OnboardingApi`: interface Retrofit của 9 API kèm các lớp dữ liệu gửi/nhận.
+- `data/onboarding/OnboardingRepository`: các màn chỉ gọi API qua đây. Giữ `transactionId` trong `EkycSession`. Ảnh gửi lên nén JPEG chất lượng 90, CCCD rộng tối đa 1600px, khuôn mặt và ảnh chip 720px. Lỗi giao dịch không có mã lỗi (app mất `transactionId`) thì vẫn theo luồng cũ: gặp `TRANSACTION_INVALID`, `TRANSACTION_EXPIRED`, `PHONE_ALREADY_REGISTERED`, `EMAIL_ALREADY_REGISTERED` (`TRANSACTION_ENDED_CODES`) thì `EkycSession.endTransaction(...)`: xoá dữ liệu, phát `restartEvents`, `AppNavHost` đưa khách về màn Onboarding và màn này hiện lý do. Hàm thuần `toChipKeyDate`, `toApiGender`, hằng `TERMS_VERSION = "2026.09"` nằm trong `OnboardingFormat.kt` (có unit test).
+- **Địa chỉ BE:** mặc định `http://localhost:8081/` (`BuildConfig.API_BASE_URL`). Điện thoại cắm cáp thì chạy `adb reverse tcp:8081 tcp:8081` trước khi mở app. Dùng Wi-Fi thì thêm `apiBaseUrl=http://<IP máy BE>:8081/` vào `gradle.properties`, thêm IP đó vào `app/src/debug/res/xml/network_security_config.xml`, và BE mở cổng 8081 trên tường lửa Windows.
+- HTTP (chưa có HTTPS) chỉ được phép ở bản debug: `app/src/debug/AndroidManifest.xml` gắn `network_security_config.xml` cho phép `localhost`, `127.0.0.1`, `10.0.2.2`. Bản release không có file này.
+- Báo lỗi cho BE thì gửi kèm tên API, thời điểm, `requestId` (trong `ApiException.requestId`), `code`/`errorCode`.
+- Dữ liệu test: mỗi bộ (CCCD, số điện thoại, email) chỉ mở tài khoản thành công một lần, muốn test lại thì nhờ BE dọn dữ liệu. OTP gửi tới email thật.
+
+**Việc đã làm ngày 7/10/2026:**
+1. Đổi tên app thành **HUST Bank** (logo, `app_name`, câu chữ trên các màn, tài liệu).
+2. Thêm màn Chưa đăng nhập (Welcome) làm màn đầu tiên, màn Đăng nhập (giả lập) và màn chính (dữ liệu giả). Xem mục Luồng màn hình.
+3. Tăng tốc build trong `gradle.properties`: Gradle 4 GB RAM, build song song, build cache, Kotlin daemon 2 GB. Sửa 1 file build lại khoảng 6 giây.
+4. Máy ảo `Pixel_6` (ảnh `android-37.2 google_apis_ps16k`, loại 16 KB page size) khởi động quá chậm, Android Studio báo "Device did not start". **Người dùng chạy app trên điện thoại thật OPPO Reno8 T** (ColorOS, cắm cáp, đã bật Gỡ lỗi USB; serial adb `795L4HD6GUP79HNV`). Nếu cài app lỗi `INSTALL_FAILED_USER_RESTRICTED` thì bật lại "Tắt giám sát quyền" trong Tùy chọn nhà phát triển. Nếu cần máy ảo thì tạo máy mới bằng ảnh API 35/36 Google APIs x86_64 thường.
+5. Đã tư vấn SDK nhận 4 góc CCCD miễn phí (ML Kit Document Scanner, OpenCV). **Người dùng quyết định giữ nguyên màn chụp CCCD hiện tại**, không tích hợp.
+
+**Việc còn treo từ 29/9/2026 (không ưu tiên, chỉ nhắc khi liên quan):**
+- Thử lại chụp CCCD ở nhiều tư thế (bản sửa lỗi xoay ảnh) và màn Chụp khuôn mặt trên máy thật.
+- Tên khách ở màn Xác nhận khi đọc thẻ thật hiện thế nào (có dấu, không dấu, trống); định dạng ngày/giới tính có đúng không.
+- Hỗ trợ thẻ không thời hạn.
 
 ## Thông tin kỹ thuật
+- Gọi API: Retrofit + OkHttp + Gson, xem mục **Gọi API của BE**.
 - Kotlin, Jetpack Compose, Material 3. ViewModel giữ state bằng `mutableStateOf` (`var uiState by mutableStateOf(...)`, `private set`).
 - Navigation Compose 2.9.0, route dạng chuỗi, khai báo trong `navigation/AppNavHost.kt`.
 - AGP 9.4.1, Gradle 9.6.0, Kotlin 2.2.10, Compose BOM 2025.12.00, minSdk 24, targetSdk/compileSdk 37, Java 11.
-- Thư viện khai báo trong `gradle/libs.versions.toml` (version catalog). CameraX 1.6.2 dùng cho camera chụp CCCD.
+- Thư viện khai báo trong `gradle/libs.versions.toml` (version catalog). CameraX 1.6.2 dùng cho camera chụp CCCD và chụp khuôn mặt.
 - Package và applicationId vẫn là `com.example.hydro` (tên từ template, chưa đổi).
 - Build: `.\gradlew.bat :app:assembleDebug`. Test: `.\gradlew.bat :app:testDebugUnitTest`.
+- **Muốn build được phải có file SDK** `app/libs/xverifysdk-release.aar` (chép từ `D:\code\sdk\`). File này bị `.gitignore` chặn, không đưa lên git (SDK có bản quyền, app chỉ build để demo trên điện thoại của người dùng).
 - Git: remote `https://github.com/sangnt199tb/SangLangThangBank.git`, nhánh `main`.
 
 ## Luồng màn hình
-Onboarding → OTP → Chụp CCCD → Quét chip NFC → Xác nhận thông tin → Tạo tài khoản đăng nhập → Đăng ký thành công → Màn chính (`HydroApp` trong `MainActivity.kt`, 3 tab mẫu, chưa có nội dung).
-- **Onboarding** (`ui/onboarding/`): email, số điện thoại VN (10 số, đầu 03/05/07/08/09), mã MIS (không bắt buộc, 4–10 ký tự chữ/số), captcha 5 ký tự vẽ bằng Canvas, ô tích đồng ý điều khoản (chưa tích thì khóa nút "Tiếp tục"). Gửi thành công thì chuyển sang OTP kèm số điện thoại.
-- **OTP** (`ui/otp/`): 6 ô nhập, tự xác nhận khi đủ số, sai tối đa 5 lần, đếm ngược 60 giây mới cho gửi lại mã. Xác thực xong thì xóa màn Onboarding và OTP khỏi back stack.
+- Đăng nhập: Chưa đăng nhập (Welcome) → Đăng nhập → Màn chính. Đăng xuất thì về Welcome.
+- Mở tài khoản: Welcome → Onboarding → OTP → Chụp CCCD → Quét chip NFC → Chụp khuôn mặt → Xác nhận thông tin → Tạo tài khoản đăng nhập → Đăng ký thành công → Đăng nhập (điền sẵn tên đăng nhập).
+- **Chưa đăng nhập** (`ui/welcome/WelcomeScreen.kt`, màn đầu tiên khi mở app, thêm 7/10/2026): nền đỏ toàn màn, logo, lời chào, thẻ trắng có nút "Đăng nhập" và "Bạn chưa có tài khoản?" → "Đăng ký khách hàng mới" (vào Onboarding). Không có ViewModel.
+- **Đăng nhập** (`ui/login/`, thêm 7/10/2026): tên đăng nhập (làm sạch bằng `CredentialValidator.cleanUsername`), mật khẩu (`PasswordField` dùng chung trong `ui/components/`), "Quên mật khẩu?" (snackbar đang phát triển), hộp gợi ý tài khoản demo, "Đăng ký ngay" sang Onboarding. Route `login?username=...` để điền sẵn tên (dùng sau khi đăng ký xong). Sai tối đa 5 lần (`MAX_LOGIN_ATTEMPTS`) thì khóa nút, đếm trong ViewModel. Đăng nhập xong lưu `UserSession.currentUser` và xóa hết back stack.
+- **Màn chính** (`ui/home/`, thay cho `HydroApp` mẫu cũ): phần đầu đỏ có ảnh đại diện (chữ cái đầu của tên), lời chào theo giờ, nút đăng xuất (có hộp xác nhận). Thẻ tài khoản (số tài khoản chia nhóm 4 số, số dư mặc định ẩn, bấm con mắt để hiện; nút này ẩn/hiện cả số tiền giao dịch). Lưới 6 tiện ích (chuyển tiền, QR, nạp tiền ĐT, hóa đơn, tiết kiệm, thẻ), bấm thì snackbar "đang phát triển". Danh sách giao dịch gần đây. Hàm định dạng (tiền VND, số tài khoản, lời chào, họ tên) là hàm thuần trong `HomeFormat.kt`, có unit test. Nếu `UserSession` trống (Android tắt app chạy nền) thì tự về Welcome.
+- **Onboarding** (`ui/onboarding/`): có nút quay lại về màn Welcome. email, số điện thoại VN (10 số, đầu 03/05/07/08/09), mã MIS (không bắt buộc, 4–10 ký tự chữ/số), captcha 5 ký tự là ảnh do BE cấp (API 1; tải lại khi bấm nút đổi mã và sau mỗi lần gọi API 2, vì mỗi captcha chỉ dùng một lần), ô tích đồng ý điều khoản (chưa tích thì khóa nút "Tiếp tục"). Bấm "Tiếp tục" thì gọi API 2 (tạo giao dịch) rồi API 3 (gửi OTP qua email), xong thì chuyển sang OTP kèm số điện thoại. Lỗi của ô nào hiện dưới ô đó, lỗi chung hiện phía trên nút.
+- **OTP** (`ui/otp/`): mã gửi qua **email** (BE chưa có SMS), hiện email đã che bớt (`maskedRecipient`). 6 ô nhập, tự xác nhận khi đủ số (API 4). Số lần thử còn lại và thời gian chờ gửi lại lấy từ server (API 3, lỗi `OTP_INVALID`, `OTP_LOCKED`, `OTP_RESEND_TOO_SOON`). Xác thực xong thì xóa màn Onboarding và OTP khỏi back stack.
 - **Chụp CCCD** (`ui/idcapture/`): màn tổng quan có 2 ô (mặt trước, mặt sau) và lưu ý khi chụp. Bấm ô thì mở camera trong app (CameraX, `IdCameraScreen`), camera nằm trong cùng route, bật/tắt bằng `cameraSide` trong state. Có khung đúng tỉ lệ thẻ, chụp xong xem lại rồi chọn "Chụp lại" hoặc "Dùng ảnh này". Xong mặt trước thì tự chuyển sang mặt sau. Ảnh được cắt theo khung (hàm thuần `cropBoxInImage` trong `IdCardFrame.kt`) và chỉ giữ trong bộ nhớ, không ghi ra file.
-- **Quét chip NFC** (`ui/nfc/`): kiểm tra NFC thật (không hỗ trợ / đang tắt thì có nút "Bật NFC"), các bước IDLE → WAITING (chờ áp thẻ) → READING (%) → SUCCESS/ERROR. Đọc chip qua interface `CccdChipReader` (`data/ekyc/`), hiện dùng `MockCccdChipReader`. Máy không có NFC vẫn cho quét vì đang giả lập. Back thì quay về màn chụp CCCD (ảnh vẫn còn).
-- **Xác nhận thông tin** (`ui/confirminfo/`): hiện thông tin đọc từ chip (chỉ xem, không sửa), ô tích xác nhận. Bấm "Xác nhận" thì sang màn tạo tài khoản và xóa các màn eKYC khỏi back stack.
+- Các phần camera dùng chung cho màn chụp CCCD và chụp khuôn mặt nằm trong `ui/components/CameraParts.kt`: xin quyền (`rememberCameraPermission`), mở camera (`rememberCameraSession`: tự dựng `Preview` + `ImageCapture` và bind bằng `ProcessCameraProvider`), chụp và cắt ảnh (`ImageCapture.takePhoto`, `toCroppedPhoto`), thanh trên, thanh dưới (nút chụp, "Chụp lại"/"Dùng ảnh này"). **Không dùng `LifecycleCameraController`**: nó tự đổi hướng ảnh chụp theo cảm biến nghiêng của máy (không theo giao diện), cầm máy chĩa xuống bàn chụp thẻ là ảnh bị xoay 90° (lỗi người dùng gặp 29/9/2026). Hướng ảnh chụp giờ cố định theo hướng màn hình. Đổi lại mất chạm để lấy nét/chụm để zoom (vẫn tự lấy nét liên tục).
+- **Quét chip NFC** (`ui/nfc/`): đọc chip thật bằng SDK xVerify, giải mã ngay trên máy, không gọi BE. Trên cùng là thẻ "Thông tin mở chip" (`ChipKeyCard`, tự điền từ kết quả OCR): số CCCD 12 số, ngày sinh, ngày hết hạn, ngày lưu dạng 8 chữ số `ddMMyyyy` và hiện có dấu "/" (`DateVisualTransformation`), kiểm tra bằng `ChipKeyValidator` (có unit test). Các bước IDLE → WAITING (chờ áp thẻ) → READING (% và dòng chữ theo `ChipReadStep`) → SUCCESS/ERROR. Máy không có NFC hoặc NFC đang tắt thì khóa nút quét (đang tắt có nút "Bật NFC"). Chỉ trong lúc quét màn mới bật NFC reader mode (`NfcReaderModeEffect`, gắn với Activity qua `LocalActivity`) và đẩy thẻ vào `NfcTagSource`. `NfcScanViewModel` là `AndroidViewModel`, dùng `XVerifyChipReader` (`data/ekyc/`), thử luồng không có thẻ thì đổi sang `MockCccdChipReader`. Bấm quét thì lưu khóa vào `EkycSession.chipKey`. Back thì quay về màn chụp CCCD (ảnh vẫn còn).
+- **Chụp khuôn mặt** (`ui/facecapture/`): đặt sau Quét chip để so ảnh selfie với ảnh chân dung trong chip (tin cậy hơn ảnh in trên thẻ). Màn tổng quan có 2 ô 3×4 ("Ảnh trong chip" và "Ảnh bạn chụp") và lưu ý khi chụp. Bấm chụp thì mở camera trước (`FaceCameraScreen`) trong cùng route, bật/tắt bằng `isCameraOpen`. Khung oval (hàm thuần `faceFrameBox` trong `FaceFrame.kt`), chụp xong xem lại rồi chọn "Chụp lại"/"Dùng ảnh này". Dùng ảnh thì gửi server so khớp ngay (API 7). Khớp thì lưu `EkycSession.selfie` và sang màn xác nhận. Back thì về màn quét chip. Nếu mất dữ liệu chip thì hiện thẻ "Quét lại chip".
+- **Xác nhận thông tin** (`ui/confirminfo/`): hiện thông tin đọc từ chip (chỉ xem, không sửa), ô tích xác nhận. Bấm "Xác nhận" thì sang màn tạo tài khoản và xóa các màn eKYC khỏi back stack. Back thì về màn chụp khuôn mặt.
 - **Tạo tài khoản đăng nhập** (`ui/register/RegisterScreen.kt`): tên đăng nhập tự điền sẵn số điện thoại, khách sửa được (có nút "Dùng số điện thoại" để quay lại). Quy tắc tên: 6–20 ký tự, chữ thường không dấu, số, `.` `_`, đầu và cuối là chữ/số. Mật khẩu 8–20 ký tự, có chữ hoa, chữ thường, số, ký tự đặc biệt, không chứa tên đăng nhập, hiện danh sách điều kiện tick dần khi gõ. Có ô nhập lại mật khẩu và nút hiện/ẩn. Quy tắc nằm trong `CredentialValidator` (có unit test).
 - **Đăng ký thành công** (`ui/register/RegisterSuccessScreen.kt`): hiện tên đăng nhập (truyền qua route), nút "Bắt đầu sử dụng" vào màn chính.
-- Dữ liệu mở tài khoản (số điện thoại đã xác thực, dữ liệu chip) chuyển giữa các màn qua `EkycSession` (object trong bộ nhớ), không truyền qua route. OTP xác thực xong thì lưu `phone`. Đăng ký xong thì `EkycSession.clear()`.
+- **Hồ sơ đang được xem xét** (`ui/register/RegisterPendingScreen.kt`, thêm 20/10/2026): khi API 9 trả `PENDING_REVIEW`. Route `register_pending/{username}?message=...` (câu báo mã hoá bằng `Uri.encode`). Nút "Về trang chủ" về Welcome, không sang màn đăng nhập vì chưa đăng nhập được cho tới khi được duyệt.
+- Dữ liệu mở tài khoản (`transactionId`, thông tin OTP, số điện thoại đã xác thực, khóa mở chip, dữ liệu chip, ảnh khuôn mặt, tên đăng nhập gợi ý) chuyển giữa các màn qua `EkycSession` (object trong bộ nhớ), không truyền qua route. Đăng ký xong thì `EkycSession.clear()`.
+- Các bước gọi API: Chụp CCCD bấm "Tiếp tục" gọi API 5 (tải ảnh) rồi API 6 (OCR, có thể mất 1-2 phút); số CCCD, ngày sinh, ngày hết hạn từ OCR lưu vào `EkycSession.chipKey` để màn quét chip tự điền (khách vẫn sửa được). Lỗi có `details.side` thì bỏ ảnh mặt đó để khách chụp lại. Chụp khuôn mặt gọi API 7 (gửi selfie và ảnh chân dung trong chip, nên phải có ảnh chip); server đếm số lần thử, `FACE_LOCKED` thì khoá nút chụp. Xác nhận thông tin gọi API 8 (gửi toàn bộ thông tin chip); lỗi `ID_NUMBER_INCONSISTENT`, `CHIP_OCR_MISMATCH` thì hiện nút "Chụp lại CCCD" về màn chụp CCCD. Tạo tài khoản gọi API 9; `USERNAME_INVALID`, `USERNAME_TAKEN` hiện dưới ô tên, `PASSWORD_WEAK` dưới ô mật khẩu.
 
 ## Quy ước code
 - Mỗi màn gồm `XxxScreen` (nối với ViewModel) và `XxxContent` private, stateless, có `@Preview`.
@@ -32,32 +81,36 @@ Onboarding → OTP → Chụp CCCD → Quét chip NFC → Xác nhận thông tin
 - Icon là file vector trong `res/drawable` (không dùng thư viện material-icons-extended).
 
 ## Phần đang giả lập (TODO khi có backend)
-- Gửi form onboarding, xác thực và gửi lại OTP đang dùng `delay(...)` thay cho gọi API.
-- Mã OTP demo cố định là `123456` (hằng `DEMO_OTP`, có hiện trên màn hình).
-- Captcha đang tạo và kiểm tra ngay trong app. Bản thật phải do server sinh và kiểm tra.
-- Gửi ảnh CCCD 2 mặt (`IdCaptureViewModel.submit`) đang dùng `delay(...)`. Bản thật sẽ tải ảnh lên để server đọc thông tin (OCR).
-- Đọc chip dùng `MockCccdChipReader` (chờ 2 giây, luôn thành công, trả về người mẫu `SAMPLE_CITIZEN`). Chưa có ảnh chân dung.
-- Gửi thông tin đã xác nhận (`ConfirmInfoViewModel.submit`) đang dùng `delay(...)`.
-- Đăng ký (`RegisterViewModel.register`) đang dùng `delay(...)`. Tên đăng nhập đã có người dùng là danh sách giả `DEMO_TAKEN_USERNAMES` (`admin`, `sanglangthang`, `nguyenvanan`).
+- 9 API mở tài khoản đã gọi BE thật (8/10/2026). Đọc chip vẫn giải mã trên máy bằng SDK; `MockCccdChipReader` (chờ 2 giây, trả người mẫu `SAMPLE_CITIZEN`, không có ảnh chân dung) vẫn giữ để thử luồng khi không có thẻ, nhưng dữ liệu mẫu sẽ không qua được API 7, 8 của BE.
+- Chưa có bước kiểm tra người thật (liveness). BE cũng chưa kiểm tra, part `liveness` ở API 7 không bắt buộc.
+- Từ 20/10/2026 API 9 có thể trả `step: "PENDING_REVIEW"` (hồ sơ chờ nhân viên duyệt, `onboarding-cap-nhat-fe-2026-10-20.md`): app sang màn "Hồ sơ đang được xem xét" (`ui/register/RegisterPendingScreen.kt`, hiện `message.vi` của server, tên đăng nhập, nút "Về trang chủ" về Welcome), xoá `EkycSession`, không thêm vào `DemoAccounts`. Lỗi đăng nhập `ACCOUNT_PENDING_REVIEW` và 6 API quên mật khẩu chưa làm vì đăng nhập còn giả lập.
 - Nội dung điều khoản là văn bản mẫu.
+- Đăng nhập dùng `MockAuthService` (`data/auth/AuthService.kt`, chờ 1,2 giây), kiểm tra trong `DemoAccounts` (bộ nhớ): tài khoản demo `hustbank` / `Hust@2026` (hằng `DEMO_USERNAME`, `DEMO_PASSWORD`, có hiện trên màn đăng nhập) và các tài khoản vừa đăng ký trong lần mở app này (`RegisterViewModel` thêm vào, tắt app là mất). `RegisterViewModel` vẫn thêm tài khoản vừa đăng ký qua API 9 vào đây cho tới khi ghép API đăng nhập (`auth-api.md`). Bản thật không bao giờ giữ mật khẩu trong app. `UserSession` (object trong bộ nhớ) giữ khách đang đăng nhập, sau này giữ thêm token.
+- Dữ liệu màn chính dùng `MockAccountService` (`data/account/AccountService.kt`, chờ 0,8 giây): tài khoản demo có số dư 25.750.000 ₫ và 5 giao dịch mẫu; tài khoản vừa đăng ký số dư 0, chưa có giao dịch, số tài khoản giả tính từ tên đăng nhập.
 
 ## Việc còn dở, cần kiểm tra hoặc xác nhận
-- Chưa chạy thử trên điện thoại thật các màn Chụp CCCD, Quét chip, Xác nhận, Tạo tài khoản (mới build và chạy unit test). Cần xem ảnh CCCD cắt theo khung có bị lẹm mép không (nếu có thì chỉnh `margin` trong `cropBoxInImage`).
-- Quy tắc tên đăng nhập và mật khẩu trong `CredentialValidator` là do Claude đặt tạm, chờ người dùng hoặc backend xác nhận.
-- Đã soạn sẵn 10 câu hỏi gửi đối tác SDK (cách nhận SDK, license, yêu cầu kỹ thuật, dữ liệu cần để mở chip, dữ liệu trả về, xác thực chip, tài liệu, thẻ test, bảo mật, đầu mối hỗ trợ). Chưa rõ người dùng đã gửi cho GTEL chưa.
+- **Đọc chip thật đã chạy được** trên điện thoại Android 15 của người dùng (29/9/2026): lấy được thông tin trong chip và ảnh chân dung, người dùng báo "khá ok". Chưa xác nhận kỹ định dạng ngày/giới tính (TODO trong `XVerifyChipReader.toCitizenInfo`) và độ mượt thanh % (`ChipProgressTracker`). Thẻ không thời hạn chưa hỗ trợ (ô ngày hết hạn bắt buộc; SDK có `createMrz(sốCCCD, ngàySinh, ngàyCấp)` tự tính ngày hết hạn nếu cần).
+- Bản sửa lỗi ảnh CCCD bị xoay (bỏ `LifecycleCameraController`) chưa thử lại trên điện thoại. Các màn Chụp khuôn mặt, Xác nhận, Tạo tài khoản cũng chưa được thử kỹ. Cần xem ảnh CCCD cắt theo khung có bị lẹm mép không (nếu có thì chỉnh `margin` trong `cropBoxInImage`), và ảnh khuôn mặt có đủ cằm, tóc không (chỉnh `SELFIE_CROP_MARGIN` trong `FaceCameraScreen.kt`).
+- Màn Chụp khuôn mặt bổ sung ngày 29/9/2026 sau khi người dùng review thấy thiếu bước so khớp khuôn mặt.
+- Quy tắc tên đăng nhập và mật khẩu trong `CredentialValidator` khớp API 9 của BE (mật khẩu 8–64 ký tự).
+- Giới tính chip gửi lên API 8 đổi bằng `toApiGender` ("Nam"→`MALE`, "Nữ"→`FEMALE`); chưa xác nhận SDK trả chữ gì trên thẻ thật. Ngày chip gửi nguyên văn (server nhận `dd/MM/yyyy`, `d/M/yyyy`, `ddMMyyyy`).
 
 ## Thương hiệu
-Logo tự vẽ (3 cột đỏ tăng dần, `ic_brand_mark.xml`) kèm chữ "SangLangThang**Bank**". Không dùng tên, logo hay nhận diện của ngân hàng thật (ví dụ Techcombank). Nếu cần, chỉ dùng màu đỏ – trắng tương tự.
+Logo tự vẽ (3 cột đỏ tăng dần, `ic_brand_mark.xml`) kèm chữ "**HUST** Bank" (HUST đậm, Bank mảnh). Không dùng tên, logo hay nhận diện của ngân hàng thật (ví dụ Techcombank). Nếu cần, chỉ dùng màu đỏ – trắng tương tự.
 
-## Việc tiếp theo: tích hợp SDK đọc chip CCCD (NFC) của GTEL
-Cách cắm SDK: viết lớp mới implement `CccdChipReader` dùng SDK GTEL, rồi đổi giá trị mặc định `reader` trong `NfcScanViewModel`. Giao diện không cần sửa. Thông tin để mở chip (số CCCD, ngày sinh, ngày hết hạn) sẽ lấy từ kết quả OCR ảnh CCCD hoặc quét MRZ/QR, tùy SDK.
+## SDK đọc chip CCCD: xVerify (VNSafe)
+Không dùng GTEL nữa (quyết định 29/9/2026). SDK: `xverifysdk-release.aar`, package `co.vnsafe.xverifysdk`, bản 2.6.1 nhánh `super_lite`, không cần license key, không gọi mạng, không có tài liệu (cách dùng suy ra từ mã đã biên dịch). Đã tích hợp vào `XVerifyChipReader`.
+- Quyết định (29/9/2026): project là demo, chỉ build chạy trên điện thoại của người dùng. Bước đọc chip **không gọi BE**, chỉ giải mã chip trên máy. Khóa mở chip lấy từ API OCR của BE (API 6), khách sửa được nếu OCR đọc sai. SDK ghi dữ liệu cá nhân ra logcat (xem dưới): người dùng chấp nhận vì chỉ chạy trên máy mình, không cần báo nhà cung cấp.
+- Thư viện đi kèm (đã khai báo trong `libs.versions.toml`): `org.jmrtd:jmrtd:0.8.1` **kèm `exclude(group = "net.sf.scuba")`** (SDK đã đóng gói sẵn scuba, bản scuba này còn bị VNSafe sửa; không loại thì lỗi trùng class), `com.google.guava:guava` (bản `-android`), `com.github.mhshams:jnbis:2.1.2`. BouncyCastle 1.80 (`bcprov-jdk18on`) đi kèm jmrtd.
+- **Bài học phiên bản (29/9/2026):** lần đầu dùng jmrtd 0.7.18 thì build được nhưng app **văng khi bấm quét** vì SDK gọi `MRZInfo.createTD1MRZInfo(...)` chỉ có từ jmrtd 0.8.1, cùng vài hàm của `PassportService` và BouncyCastle mới. R8 chỉ báo thiếu class, không báo thiếu hàm, nên phải tự đối chiếu: liệt kê mọi lời gọi của SDK sang thư viện ngoài (javap) rồi kiểm tra bằng reflection. jmrtd 0.8.1 + BC 1.80 khớp đủ 241/241 lời gọi, và jmrtd → scuba của SDK khớp 72/72. Muốn đổi phiên bản jmrtd/BC thì phải kiểm tra lại như vậy.
+- SDK dùng `java.util.Base64` (chỉ có từ Android 8.0, API 26) trong `Eid`, `HashedUtils`, `ActiveAuthentication`. App đang minSdk 24 nên trên Android 7 phần đọc chip có thể lỗi.
+- `XVerifyChipReader.read` bắt `LinkageError` (NoSuchMethodError, NoClassDefFoundError...) để báo lỗi thay vì văng app. Lỗi xảy ra bên trong coroutine riêng của SDK thì app không bắt được.
+- API chính: `EidFacade.createMrzInfo(sốCCCD, ngàySinh, ngàyHếtHạn)` rồi `EidFacade.readChipNfc(context, tag, mrzInfo, BasicInformation(), callback)`. Số CCCD nhận 12 số (SDK tự lấy 9 số cuối) hoặc 9 số. Ngày nhận `dd/MM/yyyy`, `ddMMyyyy` hoặc `yyMMdd`. Sai định dạng thì ném `ParamInvalidateException`. Nếu không có ngày hết hạn: `EidFacade.createMrz(sốCCCD 12 số, ngàySinh ddMMyyyy, ngàyCấp ddMMyyyy)` tự tính ngày hết hạn. Có bản dùng số CAN 6 số (`readChipNfc(context, tag, canKey, callback)`). `EidFacade.getDateOfExpiry(ngàySinh)` trả các ngày hết hạn có thể có (mốc 25, 40, 60 tuổi). Callback `EidCallback` (`onEidReading(DataGroupId, Int?)` báo **% của từng nhóm dữ liệu**, không phải % chung, nên app tự cộng dồn bằng `ChipProgressTracker`; `onEidRead(Eid?)`; `onError(NFCError)`) chạy ở luồng nền. Các lỗi `NFCError.BAC_DENIED_ERROR`, `TAG_LOST_CONNECT_EXCEPTION`... là object Kotlin. Gọi `EidFacade` trực tiếp (object Kotlin, không qua `INSTANCE`). Sau mỗi lần đọc (xong, lỗi, hủy) phải gọi `EidFacade.removeReadNfc()`. App phải tự lấy `android.nfc.Tag` (NfcAdapter reader mode).
+- Họ tên (`personOptionalDetails.fullName`) SDK ghép bằng `StringUtils.cleanupFullName(tên DG13, primaryIdentifier, secondaryIdentifier của MRZ DG1)`: bình thường là tên có dấu trong DG13; nếu DG13 dính ký tự rác thì cắt theo số chữ của tên MRZ; nếu DG13 không có tên thì lấy tên MRZ (không dấu, tối đa 30 ký tự). `personOptionalDetails` chỉ có khi DG13 khớp mã kiểm tra trong chip, ngày tháng có thể lấy bù từ `qrInfo` (`BasicInformation`) nếu DG13 trống.
+- Dữ liệu trả về `Eid`: `personOptionalDetails` (DG13: họ tên, quê quán, thường trú, dân tộc, CMND cũ, tôn giáo, tên bố mẹ...), `faceImage` (Bitmap, giải mã được JPEG và JPEG 2000, chỉ trả khi ảnh khớp mã kiểm tra trong chip), `sodFileEncoded`/`dgXFileEncoded`, `passiveAuthenticationStatus`... SDK không có chứng thư CSCA của Bộ Công an nên không xác minh được chip thật/giả, chỉ kiểm tra dữ liệu không bị sửa.
+- `DG13File` ghi dữ liệu cá nhân (bytes thô, hex, chữ đã giải mã) ra logcat bằng `Log.d` tag `DG13_DEBUG`. Bản release project đang tắt R8 nên log còn nguyên. Nếu sau này phát hành thật thì phải xử lý (xin nhà cung cấp gỡ, hoặc bật R8 kèm `-assumenosideeffects` cho `android.util.Log`).
 
-Đang chờ đối tác GTEL gửi:
-- File SDK (dự kiến đặt ở `app/libs/`) hoặc thông tin Maven repo.
-- Tài liệu và app mẫu (dự kiến đặt ở `docs/sdk/`).
-- License được cấp cho package nào: nếu khác `com.example.hydro` thì phải đổi `applicationId`.
-
-Nguyên tắc khi tích hợp:
-- Mật khẩu repo và license key không dán vào chat, không commit (repo GitHub có thể đang công khai). Đặt trong file cấu hình cục bộ, ví dụ `local.properties` hoặc `~/.gradle/gradle.properties`.
-- Dữ liệu CCCD là dữ liệu cá nhân nhạy cảm (Nghị định 13/2023): không ghi ra log, không lưu lại trên máy.
+Nguyên tắc:
+- Không commit file SDK, mật khẩu hay key. Repo GitHub có thể đang công khai.
+- Dữ liệu CCCD là dữ liệu cá nhân nhạy cảm (Nghị định 13/2023): code của app không ghi ra log, không lưu lại trên máy.
 - Phải test trên điện thoại thật có NFC, máy ảo không đọc được chip.

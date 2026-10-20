@@ -19,6 +19,11 @@ data class CitizenInfo(
     val placeOfResidence: String,
     val issueDate: String,
     val expiryDate: String,
+    val religion: String? = null,
+    /** Đặc điểm nhận dạng. */
+    val personalIdentification: String? = null,
+    val fatherName: String? = null,
+    val motherName: String? = null,
     /** Ảnh chân dung lưu trong chip. Bản giả lập chưa có ảnh. */
     val portrait: ImageBitmap? = null,
 )

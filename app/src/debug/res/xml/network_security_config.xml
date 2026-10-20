@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 9 trở lên chặn http mặc định. Bản debug chỉ cho phép http tới đúng các địa chỉ dưới đây.
+    - localhost, 127.0.0.1: điện thoại cắm cáp, đã chạy `adb reverse tcp:8081 tcp:8081`
+    - 10.0.2.2: máy ảo Android chạy trên cùng máy với BE
+    Gọi BE qua Wi-Fi thì thêm IP máy BE vào đây (và đặt apiBaseUrl trong gradle.properties).
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

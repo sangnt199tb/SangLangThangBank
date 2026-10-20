@@ -33,9 +33,10 @@ object OnboardingValidator {
         else -> null
     }
 
-    fun validateCaptcha(input: String, expected: String): String? = when {
+    /** Chỉ kiểm tra đã nhập đủ ký tự. Mã đúng hay sai do server kiểm tra (không phân biệt hoa thường). */
+    fun validateCaptcha(input: String): String? = when {
         input.isBlank() -> "Vui lòng nhập mã captcha"
-        !input.equals(expected, ignoreCase = true) -> "Mã captcha không đúng, vui lòng nhập lại"
+        input.length != CAPTCHA_LENGTH -> "Mã captcha gồm $CAPTCHA_LENGTH ký tự"
         else -> null
     }
 }

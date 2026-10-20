@@ -65,10 +65,12 @@ private val FieldShape = RoundedCornerShape(12.dp)
 /**
  * Màn hình onboarding: nhập email, số điện thoại, mã MIS và captcha.
  * [onSubmitted] được gọi kèm số điện thoại khi gửi thông tin thành công.
+ * Truyền [onBack] để hiện nút quay lại trên phần đầu màu đỏ.
  */
 @Composable
 fun OnboardingScreen(
     onSubmitted: (phone: String) -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     viewModel: OnboardingViewModel = viewModel(),
 ) {
@@ -91,6 +93,7 @@ fun OnboardingScreen(
         onAcceptedTermsChange = viewModel::onAcceptedTermsChange,
         onRefreshCaptcha = viewModel::refreshCaptcha,
         onSubmit = viewModel::submit,
+        onBack = onBack,
         modifier = modifier,
     )
 }
@@ -107,6 +110,7 @@ private fun OnboardingContent(
     onRefreshCaptcha: () -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val enabled = !state.isSubmitting
     var showTerms by rememberSaveable { mutableStateOf(false) }
@@ -131,6 +135,7 @@ private fun OnboardingContent(
         BrandHeader(
             title = "Mở tài khoản trực tuyến",
             subtitle = "Chỉ vài bước đơn giản, không cần đến quầy giao dịch.",
+            onBack = onBack,
         )
 
         Column(
@@ -201,14 +206,15 @@ private fun OnboardingContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         CaptchaImage(
-                            text = state.captchaText,
+                            image = state.captchaImage,
+                            isLoading = state.isCaptchaLoading,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(56.dp),
                         )
                         FilledTonalIconButton(
                             onClick = onRefreshCaptcha,
-                            enabled = enabled,
+                            enabled = enabled && !state.isCaptchaLoading,
                             shape = FieldShape,
                             modifier = Modifier.size(56.dp),
                         ) {
@@ -243,6 +249,14 @@ private fun OnboardingContent(
                         onOpenTerms = { showTerms = true },
                         enabled = enabled,
                     )
+
+                    if (state.errorMessage != null) {
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
 
                     Button(
                         onClick = onSubmit,
@@ -349,7 +363,7 @@ private fun TermsCheckbox(
         ) {
             append("Điều khoản và điều kiện")
         }
-        append(" mở tài khoản của SangLangThangBank.")
+        append(" mở tài khoản của HUST Bank.")
     }
 
     Row(
@@ -379,7 +393,7 @@ private fun TermsDialog(
         onDismissRequest = onDismiss,
         title = { Text("Điều khoản và điều kiện") },
         text = {
-            // TODO: thay bằng nội dung điều khoản thật (thường lấy từ server)
+            // TODO: thay bằng nội dung điều khoản thật. BE chốt để sẵn trong app, đổi nội dung thì tăng TERMS_VERSION
             Text(
                 text = """
                     1. Khách hàng cam kết thông tin cung cấp là chính xác và thuộc sở hữu của mình.
@@ -414,7 +428,6 @@ private fun OnboardingPreview() {
         OnboardingContent(
             state = OnboardingUiState(
                 email = "abc@",
-                captchaText = "K7PX3",
                 emailError = "Email không hợp lệ",
             ),
             onEmailChange = {},

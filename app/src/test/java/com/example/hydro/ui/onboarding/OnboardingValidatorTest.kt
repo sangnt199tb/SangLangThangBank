@@ -31,9 +31,9 @@ class OnboardingValidatorTest {
     }
 
     @Test
-    fun captcha_isCaseInsensitive() {
-        assertNull(OnboardingValidator.validateCaptcha("k7px3", "K7PX3"))
-        assertNotNull(OnboardingValidator.validateCaptcha("", "K7PX3"))
-        assertNotNull(OnboardingValidator.validateCaptcha("K7PX4", "K7PX3"))
+    fun captcha_mustHaveFiveCharacters() {
+        assertNull(OnboardingValidator.validateCaptcha("k7px3"))
+        assertNotNull(OnboardingValidator.validateCaptcha(""))
+        assertNotNull(OnboardingValidator.validateCaptcha("K7PX"))
     }
 }

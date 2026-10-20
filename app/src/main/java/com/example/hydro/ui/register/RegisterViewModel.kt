@@ -5,12 +5,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.hydro.data.api.ApiException
+import com.example.hydro.data.auth.DemoAccounts
 import com.example.hydro.data.ekyc.EkycSession
-import kotlinx.coroutines.delay
+import com.example.hydro.data.onboarding.OnboardingRepository
+import com.example.hydro.data.onboarding.STEP_PENDING_REVIEW
+import com.example.hydro.data.onboarding.reviewMessage
+import com.example.hydro.ui.home.toDisplayName
 import kotlinx.coroutines.launch
-
-// TODO: bản thật thì server kiểm tra tên đăng nhập đã có người dùng chưa; đây là danh sách giả để demo
-private val DEMO_TAKEN_USERNAMES = setOf("admin", "sanglangthang", "nguyenvanan")
 
 data class RegisterUiState(
     /** Số điện thoại đã xác thực, cũng là tên đăng nhập mặc định. */
@@ -21,18 +23,25 @@ data class RegisterUiState(
     val usernameError: String? = null,
     val passwordError: String? = null,
     val confirmPasswordError: String? = null,
+    /** Lỗi chung từ server, hiện phía trên nút "Đăng ký". */
+    val errorMessage: String? = null,
     val isSubmitting: Boolean = false,
     val isRegistered: Boolean = false,
+    /** Khác null khi API 9 trả `PENDING_REVIEW`: hồ sơ chờ ngân hàng duyệt, đây là câu hiện cho khách. */
+    val reviewMessage: String? = null,
 ) {
     /** Khách đã đổi tên đăng nhập khác số điện thoại: hiện nút "Dùng số điện thoại" để quay lại. */
     val canResetToPhone: Boolean get() = phone.isNotEmpty() && username != phone
 }
 
-/** ViewModel màn tạo tên đăng nhập và mật khẩu. */
+/** ViewModel màn tạo tên đăng nhập và mật khẩu. Bấm "Đăng ký" thì gọi API 9 để mở tài khoản. */
 class RegisterViewModel : ViewModel() {
 
     var uiState by mutableStateOf(
-        EkycSession.phone.orEmpty().let { phone -> RegisterUiState(phone = phone, username = phone) },
+        EkycSession.phone.orEmpty().let { phone ->
+            // Tên đăng nhập mặc định: tên server gợi ý (hiện là số điện thoại)
+            RegisterUiState(phone = phone, username = EkycSession.suggestedUsername ?: phone)
+        },
     )
         private set
 
@@ -71,19 +80,35 @@ class RegisterViewModel : ViewModel() {
             return
         }
 
-        uiState = state.copy(isSubmitting = true)
+        uiState = state.copy(isSubmitting = true, errorMessage = null)
         viewModelScope.launch {
-            // TODO: thay bằng lời gọi API đăng ký (gửi kèm thông tin CCCD đã xác nhận trong EkycSession)
-            delay(1500)
-            if (uiState.username in DEMO_TAKEN_USERNAMES) {
+            try {
+                val result = OnboardingRepository.register(state.username, state.password)
+                val isPendingReview = result.step == STEP_PENDING_REVIEW
+                // Hồ sơ chờ duyệt thì chưa đăng nhập được, nên không thêm vào tài khoản giả lập
+                if (!isPendingReview) {
+                    // TODO: bỏ khi ghép API đăng nhập (auth-api). Lưu tạm để màn đăng nhập giả lập
+                    // đăng nhập được bằng tài khoản vừa tạo (mất khi tắt app)
+                    DemoAccounts.add(
+                        username = state.username,
+                        password = state.password,
+                        fullName = (result.fullName ?: EkycSession.citizenInfo?.fullName)?.let(::toDisplayName)
+                            ?: state.username,
+                    )
+                }
+                // Luồng mở tài khoản đã kết thúc (cả khi chờ duyệt): xoá dữ liệu khỏi bộ nhớ
+                EkycSession.clear()
                 uiState = uiState.copy(
                     isSubmitting = false,
-                    usernameError = "Tên đăng nhập đã có người dùng. Vui lòng chọn tên khác.",
+                    isRegistered = true,
+                    reviewMessage = if (isPendingReview) reviewMessage(result.message) else null,
                 )
-            } else {
-                // Đăng ký xong thì xoá dữ liệu mở tài khoản khỏi bộ nhớ
-                EkycSession.clear()
-                uiState = uiState.copy(isSubmitting = false, isRegistered = true)
+            } catch (e: ApiException) {
+                uiState = when (e.code) {
+                    "USERNAME_INVALID", "USERNAME_TAKEN" -> uiState.copy(isSubmitting = false, usernameError = e.message)
+                    "PASSWORD_WEAK" -> uiState.copy(isSubmitting = false, passwordError = e.message)
+                    else -> uiState.copy(isSubmitting = false, errorMessage = e.displayMessage)
+                }
             }
         }
     }

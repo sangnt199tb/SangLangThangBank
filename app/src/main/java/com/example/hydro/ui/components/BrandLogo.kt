@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.hydro.R
 
-/** Logo app: biểu tượng + chữ "SangLangThangBank". Dùng trên nền đỏ nên chữ mặc định màu trắng. */
+/** Logo app: biểu tượng + chữ "HUST Bank". Dùng trên nền đỏ nên chữ mặc định màu trắng. */
 @Composable
 fun BrandLogo(
     modifier: Modifier = Modifier,
@@ -38,7 +38,7 @@ fun BrandLogo(
         )
         Text(
             text = buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("SangLangThang") }
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("HUST ") }
                 withStyle(SpanStyle(fontWeight = FontWeight.Light)) { append("Bank") }
             },
             color = textColor,

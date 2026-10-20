@@ -27,25 +27,18 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -53,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.hydro.R
 import com.example.hydro.ui.components.BrandHeader
 import com.example.hydro.ui.components.BrandHeaderOverlap
+import com.example.hydro.ui.components.PasswordField
 import com.example.hydro.ui.theme.HydroTheme
 
 private val FieldShape = RoundedCornerShape(12.dp)
@@ -60,10 +54,12 @@ private val FieldShape = RoundedCornerShape(12.dp)
 /**
  * Màn tạo tên đăng nhập (mặc định là số điện thoại, khách tự đổi được) và mật khẩu.
  * [onRegistered] được gọi kèm tên đăng nhập khi đăng ký thành công.
+ * [onPendingReview] được gọi khi hồ sơ cần ngân hàng duyệt (API 9 trả `PENDING_REVIEW`), kèm câu hiện cho khách.
  */
 @Composable
 fun RegisterScreen(
     onRegistered: (username: String) -> Unit,
+    onPendingReview: (username: String, message: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: RegisterViewModel = viewModel(),
 ) {
@@ -71,7 +67,8 @@ fun RegisterScreen(
 
     LaunchedEffect(state.isRegistered) {
         if (state.isRegistered) {
-            onRegistered(state.username)
+            val reviewMessage = state.reviewMessage
+            if (reviewMessage != null) onPendingReview(state.username, reviewMessage) else onRegistered(state.username)
             viewModel.onRegisteredHandled()
         }
     }
@@ -182,6 +179,14 @@ private fun RegisterContent(
                         enabled = enabled,
                     )
 
+                    if (state.errorMessage != null) {
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+
                     Button(
                         onClick = onRegister,
                         enabled = enabled,
@@ -216,44 +221,6 @@ private fun RegisterContent(
             Spacer(Modifier.navigationBarsPadding())
         }
     }
-}
-
-/** Ô nhập mật khẩu có nút con mắt để hiện/ẩn. */
-@Composable
-private fun PasswordField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    error: String?,
-    imeAction: ImeAction,
-    enabled: Boolean,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-) {
-    var visible by rememberSaveable { mutableStateOf(false) }
-
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        leadingIcon = { Icon(painterResource(R.drawable.ic_lock), contentDescription = null) },
-        trailingIcon = {
-            IconButton(onClick = { visible = !visible }) {
-                Icon(
-                    painter = painterResource(if (visible) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
-                    contentDescription = if (visible) "Ẩn mật khẩu" else "Hiện mật khẩu",
-                )
-            }
-        },
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        isError = error != null,
-        supportingText = error?.let { { Text(it) } },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
-        keyboardActions = keyboardActions,
-        singleLine = true,
-        enabled = enabled,
-        shape = FieldShape,
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 /** Danh sách điều kiện mật khẩu, điều kiện nào đạt thì hiện dấu tích màu chính. */

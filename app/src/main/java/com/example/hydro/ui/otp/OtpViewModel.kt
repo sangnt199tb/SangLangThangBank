@@ -6,23 +6,26 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.hydro.data.api.ApiException
 import com.example.hydro.data.ekyc.EkycSession
+import com.example.hydro.data.onboarding.OnboardingRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 const val OTP_LENGTH = 6
+
+// Giá trị mặc định khi chưa có thông tin từ server (server trả cùng giá trị này ở API 3)
 const val RESEND_SECONDS = 60
 const val MAX_ATTEMPTS = 5
-
-// TODO: bản thật thì server gửi OTP qua SMS và tự kiểm tra; đây là mã cố định để demo
-const val DEMO_OTP = "123456"
 
 /** Tên tham số số điện thoại trên đường dẫn điều hướng, ví dụ "otp/0912345678". */
 const val PHONE_ARG = "phone"
 
 data class OtpUiState(
     val phone: String = "",
+    /** Nơi nhận mã đã che bớt, ví dụ "ng***@example.com". */
+    val recipient: String = "",
     val code: String = "",
     val error: String? = null,
     val info: String? = null,
@@ -39,18 +42,24 @@ data class OtpUiState(
 }
 
 /**
- * ViewModel màn xác thực OTP: nhận mã, đếm ngược gửi lại, giới hạn số lần nhập sai.
- * Số điện thoại được lấy từ đường dẫn điều hướng qua [SavedStateHandle].
+ * ViewModel màn xác thực OTP. Mã đã được gửi ở màn trước (API 3), thông tin mã lấy từ [EkycSession.otp].
+ * Số lần sai do server đếm. Số điện thoại được lấy từ đường dẫn điều hướng qua [SavedStateHandle].
  */
 class OtpViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
 
-    var uiState by mutableStateOf(OtpUiState(phone = savedStateHandle.get<String>(PHONE_ARG).orEmpty()))
+    var uiState by mutableStateOf(
+        OtpUiState(
+            phone = savedStateHandle.get<String>(PHONE_ARG).orEmpty(),
+            recipient = EkycSession.otp?.maskedRecipient.orEmpty(),
+            remainingAttempts = EkycSession.otp?.maxAttempts ?: MAX_ATTEMPTS,
+        ),
+    )
         private set
 
     private var countdownJob: Job? = null
 
     init {
-        startCountdown()
+        startCountdown(EkycSession.otp?.resendAfterSeconds ?: RESEND_SECONDS)
     }
 
     fun onCodeChange(value: String) {
@@ -67,23 +76,22 @@ class OtpViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
 
         uiState = state.copy(isVerifying = true, error = null, info = null)
         viewModelScope.launch {
-            // TODO: thay bằng lời gọi API xác thực OTP
-            delay(1000)
-            if (uiState.code == DEMO_OTP) {
+            try {
+                OnboardingRepository.verifyOtp(state.code)
                 countdownJob?.cancel()
                 EkycSession.phone = uiState.phone
                 uiState = uiState.copy(isVerifying = false, isVerified = true)
-            } else {
-                val remaining = uiState.remainingAttempts - 1
+            } catch (e: ApiException) {
+                val remaining = when (e.code) {
+                    "OTP_INVALID" -> e.intDetail("remainingAttempts") ?: (uiState.remainingAttempts - 1)
+                    "OTP_LOCKED" -> 0
+                    else -> uiState.remainingAttempts
+                }
                 uiState = uiState.copy(
                     isVerifying = false,
                     code = "",
                     remainingAttempts = remaining,
-                    error = if (remaining > 0) {
-                        "Mã OTP không đúng. Bạn còn $remaining lần thử."
-                    } else {
-                        "Bạn đã nhập sai quá $MAX_ATTEMPTS lần. Vui lòng gửi lại mã mới."
-                    },
+                    error = e.displayMessage,
                 )
             }
         }
@@ -94,21 +102,30 @@ class OtpViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
 
         uiState = uiState.copy(isResending = true, error = null, info = null)
         viewModelScope.launch {
-            // TODO: thay bằng lời gọi API gửi lại OTP
-            delay(800)
-            uiState = uiState.copy(
-                isResending = false,
-                code = "",
-                remainingAttempts = MAX_ATTEMPTS,
-                info = "Đã gửi mã OTP mới đến số điện thoại của bạn.",
-            )
-            startCountdown()
+            try {
+                val otp = OnboardingRepository.sendOtp()
+                val recipient = otp.maskedRecipient ?: uiState.recipient
+                uiState = uiState.copy(
+                    isResending = false,
+                    code = "",
+                    recipient = recipient,
+                    remainingAttempts = otp.maxAttempts,
+                    info = "Đã gửi mã OTP mới tới $recipient.",
+                )
+                startCountdown(otp.resendAfterSeconds)
+            } catch (e: ApiException) {
+                uiState = uiState.copy(isResending = false, error = e.displayMessage)
+                // Gửi lại sớm quá: server báo phải chờ thêm bao lâu
+                if (e.code == "OTP_RESEND_TOO_SOON") {
+                    startCountdown(e.intDetail("retryAfterSeconds") ?: RESEND_SECONDS)
+                }
+            }
         }
     }
 
-    private fun startCountdown() {
+    private fun startCountdown(seconds: Int) {
         countdownJob?.cancel()
-        uiState = uiState.copy(resendCountdown = RESEND_SECONDS)
+        uiState = uiState.copy(resendCountdown = seconds.coerceAtLeast(0))
         countdownJob = viewModelScope.launch {
             while (uiState.resendCountdown > 0) {
                 delay(1000)
@@ -117,10 +134,6 @@ class OtpViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         }
     }
 }
-
-/** Che bớt số điện thoại khi hiển thị: "0912345678" thành "091****678". */
-fun maskPhone(phone: String): String =
-    if (phone.length < 7) phone else phone.take(3) + "*".repeat(phone.length - 6) + phone.takeLast(3)
 
 /** Đổi số giây thành dạng "mm:ss", ví dụ 65 thành "01:05". */
 fun formatCountdown(seconds: Int): String = "%02d:%02d".format(seconds / 60, seconds % 60)

@@ -1,0 +1,36 @@
+package com.example.hydro.ui.home
+
+import kotlin.math.absoluteValue
+
+/** Định dạng số tiền kiểu Việt Nam, ví dụ 25750000 → "25.750.000 ₫". */
+fun formatVnd(amount: Long): String {
+    val digits = amount.absoluteValue.toString()
+    val grouped = digits.reversed().chunked(3).joinToString(".").reversed()
+    return (if (amount < 0) "-" else "") + "$grouped ₫"
+}
+
+/** Số tiền giao dịch luôn có dấu: tiền vào "+500.000 ₫", tiền ra "-500.000 ₫". */
+fun formatSignedVnd(amount: Long): String =
+    if (amount > 0) "+" + formatVnd(amount) else formatVnd(amount)
+
+/** Chia số tài khoản thành nhóm 4 số cho dễ đọc, ví dụ "190320268888" → "1903 2026 8888". */
+fun formatAccountNumber(number: String): String = number.chunked(4).joinToString(" ")
+
+/** Lời chào theo giờ trong ngày (0-23). */
+fun greetingFor(hour: Int): String = when (hour) {
+    in 5..10 -> "Chào buổi sáng"
+    in 11..13 -> "Chào buổi trưa"
+    in 14..17 -> "Chào buổi chiều"
+    else -> "Chào buổi tối"
+}
+
+/** Họ tên viết hoa từ chip ("NGUYỄN VĂN AN") đổi thành "Nguyễn Văn An". */
+fun toDisplayName(fullName: String): String =
+    fullName.trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .joinToString(" ") { word -> word.lowercase().replaceFirstChar { it.uppercase() } }
+
+/** Chữ cái hiện trên ảnh đại diện: chữ đầu của tên (từ cuối cùng), ví dụ "Nguyễn Văn An" → "A". */
+fun avatarInitial(fullName: String): String =
+    fullName.trim().split(Regex("\\s+")).lastOrNull()?.firstOrNull()?.uppercase() ?: "?"

@@ -149,6 +149,16 @@ private fun IdCaptureContent(
 
             CaptureTips()
 
+            if (state.error != null) {
+                Text(
+                    text = state.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             Button(
                 onClick = onSubmit,
                 enabled = state.canSubmit,
@@ -165,6 +175,16 @@ private fun IdCaptureContent(
                 } else {
                     Text("Tiếp tục", fontWeight = FontWeight.SemiBold)
                 }
+            }
+
+            if (state.isSubmitting) {
+                Text(
+                    text = "Đang gửi ảnh và đọc thông tin trên thẻ, có thể mất 1-2 phút. Vui lòng không thoát ứng dụng.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             Row(

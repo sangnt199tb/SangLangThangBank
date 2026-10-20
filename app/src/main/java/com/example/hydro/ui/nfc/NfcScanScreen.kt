@@ -4,7 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.nfc.NfcAdapter
+import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -57,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.hydro.R
+import com.example.hydro.data.ekyc.ChipReadStep
+import com.example.hydro.data.ekyc.NfcTagSource
 import com.example.hydro.ui.components.BrandHeader
 import com.example.hydro.ui.components.BrandHeaderOverlap
 import com.example.hydro.ui.theme.HydroTheme
@@ -94,9 +98,15 @@ fun NfcScanScreen(
         }
     }
 
+    // Chỉ bật chế độ đọc thẻ trong lúc quét: thẻ đã nằm sẵn trên máy cũng được nhận ngay khi bấm quét
+    NfcReaderModeEffect(enabled = state.isScanning && nfcStatus == NfcStatus.ENABLED)
+
     NfcScanContent(
         state = state,
         nfcStatus = nfcStatus,
+        onIdNumberChange = viewModel::onIdNumberChange,
+        onDateOfBirthChange = viewModel::onDateOfBirthChange,
+        onExpiryDateChange = viewModel::onExpiryDateChange,
         onStartScan = viewModel::startScan,
         onCancelScan = viewModel::cancelScan,
         onContinue = viewModel::continueNext,
@@ -110,6 +120,9 @@ fun NfcScanScreen(
 private fun NfcScanContent(
     state: NfcScanUiState,
     nfcStatus: NfcStatus,
+    onIdNumberChange: (String) -> Unit,
+    onDateOfBirthChange: (String) -> Unit,
+    onExpiryDateChange: (String) -> Unit,
     onStartScan: () -> Unit,
     onCancelScan: () -> Unit,
     onContinue: () -> Unit,
@@ -135,6 +148,14 @@ private fun NfcScanContent(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            ChipKeyCard(
+                state = state,
+                enabled = state.phase == NfcPhase.IDLE || state.phase == NfcPhase.ERROR,
+                onIdNumberChange = onIdNumberChange,
+                onDateOfBirthChange = onDateOfBirthChange,
+                onExpiryDateChange = onExpiryDateChange,
+            )
+
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -162,7 +183,7 @@ private fun NfcScanContent(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = when (state.phase) {
-                            NfcPhase.READING -> readingStepLabel(state.progress)
+                            NfcPhase.READING -> state.step.label
                             NfcPhase.ERROR -> state.error.orEmpty()
                             else -> phaseDescription(state.phase)
                         },
@@ -206,8 +227,8 @@ private fun NfcScanContent(
                     when (state.phase) {
                         NfcPhase.IDLE, NfcPhase.ERROR -> Button(
                             onClick = onStartScan,
-                            // NFC đang tắt thì phải bật trước. Máy không có NFC vẫn cho quét vì đang giả lập.
-                            enabled = nfcStatus != NfcStatus.DISABLED,
+                            // Máy không có NFC thì không đọc được chip; NFC đang tắt thì phải bật trước
+                            enabled = nfcStatus == NfcStatus.ENABLED,
                             shape = ButtonShape,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -245,7 +266,7 @@ private fun NfcScanContent(
             ScanGuide()
 
             Text(
-                text = "(Bản demo: quét giả lập, chưa dùng SDK đọc chip)",
+                text = "(Bản demo: giải mã chip ngay trên máy, chưa gửi lên server kiểm tra)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -268,7 +289,7 @@ private fun phaseTitle(phase: NfcPhase): String = when (phase) {
 private fun phaseDescription(phase: NfcPhase): String = when (phase) {
     NfcPhase.IDLE -> "Bấm \"Bắt đầu quét\" rồi áp mặt sau CCCD vào lưng điện thoại."
     NfcPhase.WAITING -> "Đặt mặt sau CCCD (mặt có chip) sát lưng điện thoại, gần camera."
-    NfcPhase.SUCCESS -> "Đang chuyển sang bước xác nhận thông tin..."
+    NfcPhase.SUCCESS -> "Đang chuyển sang bước chụp ảnh khuôn mặt..."
     NfcPhase.READING, NfcPhase.ERROR -> ""
 }
 
@@ -336,8 +357,7 @@ private fun PulseWaves(color: Color) {
 private fun NfcStatusBanner(status: NfcStatus, onOpenNfcSettings: () -> Unit) {
     val message = when (status) {
         NfcStatus.DISABLED -> "NFC đang tắt. Vui lòng bật NFC để quét chip."
-        // TODO: khi dùng SDK thật thì máy không có NFC phải dừng ở đây, không cho quét
-        else -> "Điện thoại không hỗ trợ NFC. Bản demo vẫn cho quét giả lập."
+        else -> "Điện thoại không hỗ trợ NFC nên không đọc được chip CCCD."
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -407,6 +427,29 @@ private fun ScanGuide() {
     }
 }
 
+/**
+ * Bật chế độ đọc thẻ NFC (reader mode) khi [enabled] và màn đang hiện, tắt khi rời màn hoặc app chạy nền.
+ * Trong lúc bật, thẻ áp vào được đưa cho [NfcTagSource] thay vì để Android tự mở app khác.
+ */
+@Composable
+private fun NfcReaderModeEffect(enabled: Boolean) {
+    val activity = LocalActivity.current ?: return
+    LifecycleResumeEffect(enabled, activity) {
+        // null khi không cần bật (chưa quét, máy không có NFC hoặc NFC đang tắt)
+        val adapter = NfcAdapter.getDefaultAdapter(activity)?.takeIf { enabled && it.isEnabled }
+        adapter?.enableReaderMode(
+            activity,
+            { tag -> NfcTagSource.onTagDiscovered(tag) },
+            NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
+            // Giãn khoảng hệ thống kiểm tra thẻ còn đó không: kiểm tra dày quá dễ làm đứt kết nối khi đang đọc chip
+            Bundle().apply { putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1000) },
+        )
+        onPauseOrDispose {
+            adapter?.disableReaderMode(activity)
+        }
+    }
+}
+
 private fun Context.nfcStatus(): NfcStatus {
     val adapter = NfcAdapter.getDefaultAdapter(this) ?: return NfcStatus.UNSUPPORTED
     return if (adapter.isEnabled) NfcStatus.ENABLED else NfcStatus.DISABLED
@@ -426,8 +469,18 @@ private fun Context.openNfcSettings() {
 private fun NfcScanReadingPreview() {
     HydroTheme {
         NfcScanContent(
-            state = NfcScanUiState(phase = NfcPhase.READING, progress = 45),
+            state = NfcScanUiState(
+                idNumber = "001095012345",
+                dateOfBirth = "15051995",
+                expiryDate = "15052035",
+                phase = NfcPhase.READING,
+                progress = 45,
+                step = ChipReadStep.PORTRAIT,
+            ),
             nfcStatus = NfcStatus.ENABLED,
+            onIdNumberChange = {},
+            onDateOfBirthChange = {},
+            onExpiryDateChange = {},
             onStartScan = {},
             onCancelScan = {},
             onContinue = {},
@@ -442,8 +495,11 @@ private fun NfcScanReadingPreview() {
 private fun NfcScanDisabledPreview() {
     HydroTheme {
         NfcScanContent(
-            state = NfcScanUiState(),
+            state = NfcScanUiState(idNumberError = "Số CCCD gồm 12 chữ số.", idNumber = "0010950"),
             nfcStatus = NfcStatus.DISABLED,
+            onIdNumberChange = {},
+            onDateOfBirthChange = {},
+            onExpiryDateChange = {},
             onStartScan = {},
             onCancelScan = {},
             onContinue = {},

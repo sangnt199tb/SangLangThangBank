@@ -10,6 +10,15 @@ kotlin = "2.2.10"
 composeBom = "2025.12.00"
 navigationCompose = "2.9.0"
 camerax = "1.6.2"
+# Thư viện SDK đọc chip xVerify cần (SDK không tự kéo theo). SDK viết cho jmrtd 0.8.x (bản 0.7.x thiếu hàm
+# MRZInfo.createTD1MRZInfo làm app văng khi bấm quét). jmrtd 0.8.1 kéo theo BouncyCastle 1.80.
+jmrtd = "0.8.1"
+guava = "33.3.1-android"
+jnbis = "2.1.2"
+# Gọi API của BE: Retrofit 3.0.0 đi kèm OkHttp 4.12.0
+retrofit = "3.0.0"
+okhttp = "4.12.0"
+gson = "2.13.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -24,7 +33,14 @@ androidx-navigation-compose = { group = "androidx.navigation", name = "navigatio
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
-androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+jmrtd = { group = "org.jmrtd", name = "jmrtd", version.ref = "jmrtd" }
+guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
+jnbis = { group = "com.github.mhshams", name = "jnbis", version.ref = "jnbis" }
+retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
+retrofit-converter-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
+androidx-compose-bom ={ group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }

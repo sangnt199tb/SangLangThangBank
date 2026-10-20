@@ -3,17 +3,18 @@ package com.example.hydro.data.ekyc
 import kotlinx.coroutines.delay
 
 /**
- * Đọc chip CCCD qua NFC. Màn quét chip chỉ biết đến interface này,
- * nên khi có SDK GTEL chỉ cần viết thêm một lớp dùng SDK rồi truyền vào thay cho [MockCccdChipReader].
+ * Đọc chip CCCD qua NFC. Màn quét chip chỉ biết đến interface này.
+ * Bản thật là [XVerifyChipReader]; [MockCccdChipReader] dùng để thử luồng khi không có thẻ.
  */
 interface CccdChipReader {
     /**
-     * Chờ khách áp thẻ rồi đọc chip. Gọi [onCardDetected] khi điện thoại nhận được thẻ,
-     * [onProgress] (0..100) trong lúc đọc. Đọc lỗi thì ném [ChipReadException].
+     * Mở chip bằng [key], chờ khách áp thẻ rồi đọc. Gọi [onCardDetected] khi điện thoại nhận được thẻ,
+     * [onProgress] (% chung 0..100 và bước đang đọc) trong lúc đọc. Đọc lỗi thì ném [ChipReadException].
      */
     suspend fun read(
+        key: ChipAccessKey,
         onCardDetected: () -> Unit,
-        onProgress: (Int) -> Unit,
+        onProgress: (percent: Int, step: ChipReadStep) -> Unit,
     ): CitizenInfo
 }
 
@@ -22,18 +23,25 @@ class ChipReadException(message: String) : Exception(message)
 
 /**
  * Bản giả lập: không cần NFC, không cần thẻ thật, lúc nào cũng đọc thành công.
- * TODO: thay bằng lớp dùng SDK GTEL khi đối tác gửi SDK.
+ * Muốn thử luồng mà không có thẻ thì đổi `reader` trong `NfcScanViewModel` sang lớp này.
  */
 class MockCccdChipReader : CccdChipReader {
 
     override suspend fun read(
+        key: ChipAccessKey,
         onCardDetected: () -> Unit,
-        onProgress: (Int) -> Unit,
+        onProgress: (percent: Int, step: ChipReadStep) -> Unit,
     ): CitizenInfo {
         delay(2000) // giả vờ chờ khách áp thẻ
         onCardDetected()
         for (percent in 0..100 step 5) {
-            onProgress(percent)
+            val step = when {
+                percent < 20 -> ChipReadStep.CONNECTING
+                percent < 70 -> ChipReadStep.PORTRAIT
+                percent < 85 -> ChipReadStep.PERSONAL_INFO
+                else -> ChipReadStep.VERIFYING
+            }
+            onProgress(percent, step)
             delay(120)
         }
         return SAMPLE_CITIZEN

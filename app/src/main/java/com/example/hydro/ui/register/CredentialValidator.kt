@@ -2,7 +2,7 @@ package com.example.hydro.ui.register
 
 /** Các điều kiện của mật khẩu, hiện thành danh sách để khách thấy mình còn thiếu điều kiện nào. */
 enum class PasswordRule(val label: String) {
-    LENGTH("Từ 8 đến 20 ký tự"),
+    LENGTH("Từ 8 đến 64 ký tự"),
     UPPERCASE("Có chữ in hoa (A-Z)"),
     LOWERCASE("Có chữ thường (a-z)"),
     DIGIT("Có chữ số (0-9)"),
@@ -17,7 +17,7 @@ enum class PasswordRule(val label: String) {
 object CredentialValidator {
 
     const val USERNAME_MAX_LENGTH = 20
-    const val PASSWORD_MAX_LENGTH = 20
+    const val PASSWORD_MAX_LENGTH = 64
 
     // 6-20 ký tự: chữ thường không dấu, số, dấu chấm, gạch dưới. Đầu và cuối phải là chữ hoặc số.
     private val USERNAME_REGEX = Regex("^[a-z0-9][a-z0-9._]{4,18}[a-z0-9]$")

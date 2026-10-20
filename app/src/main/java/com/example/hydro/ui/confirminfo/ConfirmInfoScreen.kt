@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,12 +54,14 @@ private val CardShape = RoundedCornerShape(20.dp)
 
 /**
  * Màn xác nhận thông tin đọc từ chip CCCD.
- * [onSubmitted] được gọi khi khách xác nhận xong, [onBack] khi bấm quay lại (cũng dùng để quét lại chip).
+ * [onSubmitted] được gọi khi khách xác nhận xong, [onBack] khi bấm quay lại (cũng dùng để quét lại chip),
+ * [onRetakeIdCard] khi server báo thông tin chip không khớp ảnh CCCD và khách bấm "Chụp lại CCCD".
  */
 @Composable
 fun ConfirmInfoScreen(
     onSubmitted: () -> Unit,
     onBack: () -> Unit,
+    onRetakeIdCard: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ConfirmInfoViewModel = viewModel(),
 ) {
@@ -76,6 +79,7 @@ fun ConfirmInfoScreen(
         onConfirmedChange = viewModel::onConfirmedChange,
         onSubmit = viewModel::submit,
         onBack = onBack,
+        onRetakeIdCard = onRetakeIdCard,
         modifier = modifier,
     )
 }
@@ -86,6 +90,7 @@ private fun ConfirmInfoContent(
     onConfirmedChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     onBack: () -> Unit,
+    onRetakeIdCard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -146,6 +151,28 @@ private fun ConfirmInfoContent(
                     onCheckedChange = onConfirmedChange,
                     enabled = !state.isSubmitting,
                 )
+
+                if (state.error != null) {
+                    Text(
+                        text = state.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (state.needsIdRetake) {
+                    OutlinedButton(
+                        onClick = onRetakeIdCard,
+                        shape = ButtonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                    ) {
+                        Text("Chụp lại CCCD", fontWeight = FontWeight.SemiBold)
+                    }
+                }
 
                 Button(
                     onClick = onSubmit,
@@ -351,6 +378,7 @@ private fun ConfirmInfoPreview() {
             onConfirmedChange = {},
             onSubmit = {},
             onBack = {},
+            onRetakeIdCard = {},
         )
     }
 }

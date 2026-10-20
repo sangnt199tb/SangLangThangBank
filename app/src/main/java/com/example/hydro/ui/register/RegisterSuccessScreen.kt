@@ -38,12 +38,13 @@ const val USERNAME_ARG = "username"
 
 /**
  * Màn báo đăng ký thành công, hiện tên đăng nhập vừa tạo.
- * Chỉ hiển thị, không có logic nên không cần ViewModel. [onStart] được gọi khi bấm "Bắt đầu sử dụng".
+ * Chỉ hiển thị, không có logic nên không cần ViewModel.
+ * [onLogin] được gọi kèm tên đăng nhập khi bấm "Đăng nhập ngay", để màn đăng nhập điền sẵn.
  */
 @Composable
 fun RegisterSuccessScreen(
     username: String,
-    onStart: () -> Unit,
+    onLogin: (username: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Nền sáng thì icon thanh trạng thái màu tối (và ngược lại khi dùng giao diện tối)
@@ -90,7 +91,7 @@ fun RegisterSuccessScreen(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Chúc mừng bạn đã mở tài khoản SangLangThangBank. " +
+            text = "Chúc mừng bạn đã mở tài khoản HUST Bank. " +
                 "Hãy dùng tên đăng nhập và mật khẩu vừa tạo để đăng nhập ứng dụng.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -121,13 +122,13 @@ fun RegisterSuccessScreen(
         Spacer(Modifier.weight(1f))
 
         Button(
-            onClick = onStart,
+            onClick = { onLogin(username) },
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
         ) {
-            Text("Bắt đầu sử dụng", fontWeight = FontWeight.SemiBold)
+            Text("Đăng nhập ngay", fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -136,6 +137,6 @@ fun RegisterSuccessScreen(
 @Composable
 private fun RegisterSuccessPreview() {
     HydroTheme {
-        RegisterSuccessScreen(username = "nguyenvan.an", onStart = {})
+        RegisterSuccessScreen(username = "nguyenvan.an", onLogin = {})
     }
 }
