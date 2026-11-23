@@ -48,4 +48,11 @@ class HomeFormatTest {
         assertEquals("Đ", avatarInitial("lê văn đức"))
         assertEquals("?", avatarInitial(""))
     }
+
+    @Test
+    fun formatIsoDateTime_keepsServerLocalTime() {
+        assertEquals("08:30 12/11/2026", formatIsoDateTime("2026-11-12T08:30:15.123+07:00"))
+        assertEquals("—", formatIsoDateTime(null))
+        assertEquals("hôm qua", formatIsoDateTime("hôm qua"))
+    }
 }

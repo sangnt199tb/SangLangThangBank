@@ -64,9 +64,11 @@ fun RegisterScreen(
     viewModel: RegisterViewModel = viewModel(),
 ) {
     val state = viewModel.uiState
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(state.isRegistered) {
         if (state.isRegistered) {
+            com.example.hydro.data.push.LastUsername.save(context, state.username)
             val reviewMessage = state.reviewMessage
             if (reviewMessage != null) onPendingReview(state.username, reviewMessage) else onRegistered(state.username)
             viewModel.onRegisteredHandled()

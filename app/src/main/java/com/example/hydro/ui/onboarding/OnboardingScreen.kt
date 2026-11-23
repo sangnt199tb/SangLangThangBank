@@ -56,8 +56,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.hydro.R
+import com.example.hydro.data.onboarding.OnboardingDocuments
 import com.example.hydro.ui.components.BrandHeader
 import com.example.hydro.ui.components.BrandHeaderOverlap
+import com.example.hydro.ui.components.PdfViewerDialog
 import com.example.hydro.ui.theme.HydroTheme
 
 private val FieldShape = RoundedCornerShape(12.dp)
@@ -91,6 +93,10 @@ fun OnboardingScreen(
         onMisCodeChange = viewModel::onMisCodeChange,
         onCaptchaInputChange = viewModel::onCaptchaInputChange,
         onAcceptedTermsChange = viewModel::onAcceptedTermsChange,
+        onAcceptedPrivacyChange = viewModel::onAcceptedPrivacyChange,
+        onOpenDocument = viewModel::openDocument,
+        onViewerAccepted = viewModel::onViewerAccepted,
+        onViewerDismissed = viewModel::onViewerDismissed,
         onRefreshCaptcha = viewModel::refreshCaptcha,
         onSubmit = viewModel::submit,
         onBack = onBack,
@@ -111,17 +117,22 @@ private fun OnboardingContent(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    onAcceptedPrivacyChange: (Boolean) -> Unit = {},
+    onOpenDocument: (String) -> Unit = {},
+    onViewerAccepted: () -> Unit = {},
+    onViewerDismissed: () -> Unit = {},
 ) {
     val enabled = !state.isSubmitting
-    var showTerms by rememberSaveable { mutableStateOf(false) }
 
-    if (showTerms) {
-        TermsDialog(
-            onAccept = {
-                onAcceptedTermsChange(true)
-                showTerms = false
-            },
-            onDismiss = { showTerms = false },
+    state.viewer?.let { viewer ->
+        PdfViewerDialog(
+            title = viewer.title,
+            pdf = viewer.pdf,
+            fileName = viewer.fileName,
+            onDismiss = onViewerDismissed,
+            acceptLabel = "Tôi đã đọc và đồng ý",
+            requireReadToEnd = false,
+            onAccept = onViewerAccepted,
         )
     }
 
@@ -238,17 +249,34 @@ private fun OnboardingContent(
                         ),
                         keyboardActions = KeyboardActions(onDone = {
                             // Chưa đồng ý điều khoản thì chỉ đóng bàn phím
-                            if (state.acceptedTerms) onSubmit() else defaultKeyboardAction(ImeAction.Done)
+                            if (state.acceptedAll) onSubmit() else defaultKeyboardAction(ImeAction.Done)
                         }),
                         enabled = enabled,
                     )
 
-                    TermsCheckbox(
+                    ConsentCheckbox(
                         checked = state.acceptedTerms,
                         onCheckedChange = onAcceptedTermsChange,
-                        onOpenTerms = { showTerms = true },
+                        linkText = "Điều khoản và điều kiện",
+                        suffix = " sử dụng dịch vụ của HUST Bank.",
+                        onOpen = { onOpenDocument(OnboardingDocuments.TERMS) },
                         enabled = enabled,
                     )
+                    ConsentCheckbox(
+                        checked = state.acceptedPrivacy,
+                        onCheckedChange = onAcceptedPrivacyChange,
+                        linkText = "Thông báo và đồng ý xử lý dữ liệu cá nhân",
+                        suffix = ", gồm ảnh khuôn mặt và dữ liệu chip CCCD.",
+                        onOpen = { onOpenDocument(OnboardingDocuments.PRIVACY) },
+                        enabled = enabled,
+                    )
+                    if (state.isDocumentLoading) {
+                        Text(
+                            text = "Đang tải văn bản…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
                     if (state.errorMessage != null) {
                         Text(
@@ -260,7 +288,7 @@ private fun OnboardingContent(
 
                     Button(
                         onClick = onSubmit,
-                        enabled = enabled && state.acceptedTerms,
+                        enabled = enabled && state.acceptedAll,
                         shape = FieldShape,
                         modifier = Modifier
                             .padding(top = 8.dp)
@@ -336,12 +364,14 @@ private fun FormField(
     )
 }
 
-/** Ô tích đồng ý điều khoản. Bấm vào chữ "Điều khoản và điều kiện" để mở nội dung. */
+/** Ô tích đồng ý một văn bản: "Tôi đã đọc và đồng ý với <[linkText]><[suffix]>". Bấm vào [linkText] để mở văn bản. */
 @Composable
-private fun TermsCheckbox(
+private fun ConsentCheckbox(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    onOpenTerms: () -> Unit,
+    linkText: String,
+    suffix: String,
+    onOpen: () -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -350,7 +380,7 @@ private fun TermsCheckbox(
         append("Tôi đã đọc và đồng ý với ")
         withLink(
             LinkAnnotation.Clickable(
-                tag = "terms",
+                tag = "document",
                 styles = TextLinkStyles(
                     style = SpanStyle(
                         color = linkColor,
@@ -358,12 +388,12 @@ private fun TermsCheckbox(
                         textDecoration = TextDecoration.Underline,
                     ),
                 ),
-                linkInteractionListener = { onOpenTerms() },
+                linkInteractionListener = { onOpen() },
             ),
         ) {
-            append("Điều khoản và điều kiện")
+            append(linkText)
         }
-        append(" mở tài khoản của HUST Bank.")
+        append(suffix)
     }
 
     Row(
@@ -381,44 +411,6 @@ private fun TermsCheckbox(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-/** Hộp thoại hiển thị điều khoản. Bấm "Tôi đồng ý" sẽ tự tích vào ô đồng ý. */
-@Composable
-private fun TermsDialog(
-    onAccept: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Điều khoản và điều kiện") },
-        text = {
-            // TODO: thay bằng nội dung điều khoản thật. BE chốt để sẵn trong app, đổi nội dung thì tăng TERMS_VERSION
-            Text(
-                text = """
-                    1. Khách hàng cam kết thông tin cung cấp là chính xác và thuộc sở hữu của mình.
-
-                    2. Ngân hàng được phép sử dụng email và số điện thoại để liên hệ, gửi mã OTP và thông báo liên quan đến tài khoản.
-
-                    3. Thông tin cá nhân được bảo mật theo quy định của pháp luật về bảo vệ dữ liệu cá nhân.
-
-                    4. Tài khoản chỉ được kích hoạt sau khi khách hàng hoàn tất xác thực danh tính (eKYC).
-
-                    5. Khách hàng tự bảo quản mật khẩu, mã OTP và không chia sẻ cho bất kỳ ai.
-                """.trimIndent(),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onAccept) { Text("Tôi đồng ý") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Đóng") }
-        },
-    )
 }
 
 @Preview(showBackground = true, heightDp = 900)

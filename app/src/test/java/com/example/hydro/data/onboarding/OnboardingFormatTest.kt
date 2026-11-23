@@ -14,15 +14,6 @@ class OnboardingFormatTest {
     }
 
     @Test
-    fun toApiGender_mapsChipValues() {
-        assertEquals("MALE", toApiGender("Nam"))
-        assertEquals("FEMALE", toApiGender("Nữ"))
-        assertEquals("FEMALE", toApiGender(" nu "))
-        assertEquals("MALE", toApiGender("M"))
-        assertEquals("FEMALE", toApiGender("FEMALE"))
-    }
-
-    @Test
     fun reviewMessage_usesServerTextOrDefault() {
         assertEquals("Đang xem xét", reviewMessage(LocalizedText(vi = "Đang xem xét", en = "Reviewing")))
         assertEquals(DEFAULT_REVIEW_MESSAGE, reviewMessage(null))

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Thư mục FileProvider được chia sẻ: ảnh mã QR tạm, PDF hợp đồng / điều khoản tạm -->
+<paths>
+    <cache-path name="qr" path="qr/" />
+    <cache-path name="docs" path="docs/" />
+</paths>

@@ -17,8 +17,11 @@
         android:required="false" />
     <uses-permission android:name="android.permission.NFC" />
 
+    <!-- Thông báo kết quả mở tài khoản (Android 13 trở lên phải xin quyền) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -26,18 +29,57 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Hydro">
+        <!-- Chia sẻ ảnh mã QR nhận tiền (ảnh tạm trong cache/qr) sang Zalo, Messenger... -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.Hydro"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- VNeID gọi về sau khi khách đăng nhập. singleTask: quay về đúng màn đăng nhập đang mở, đóng Custom Tab -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="sso"
+                    android:path="/callback"
+                    android:scheme="ebank" />
+            </intent-filter>
         </activity>
+
+        <!-- Nhận thông báo đẩy từ FCM khi app đang mở -->
+        <service
+            android:name=".data.push.HustMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- App chạy nền: FCM tự hiện thông báo vào kênh này, với biểu tượng này -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="account" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_bank" />
     </application>
 
 </manifest>

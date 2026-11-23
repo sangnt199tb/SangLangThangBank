@@ -2,7 +2,13 @@ package com.example.hydro.data.api
 
 import android.content.Context
 import com.example.hydro.BuildConfig
+import com.example.hydro.data.auth.UserSession
+import com.google.gson.Gson
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.UUID
@@ -15,7 +21,9 @@ import java.util.concurrent.TimeUnit
  */
 object ApiClient {
 
-    private var deviceId = ""
+    /** X-Device-Id của máy, cũng nằm trong nội dung ký vân tay. */
+    var deviceId = ""
+        private set
 
     fun init(context: Context) {
         if (deviceId.isEmpty()) deviceId = loadDeviceId(context)
@@ -37,15 +45,43 @@ object ApiClient {
             .build()
     }
 
-    private val retrofit: Retrofit by lazy {
-        Retrofit.Builder()
-            .baseUrl(BuildConfig.API_BASE_URL)
-            .client(httpClient)
-            .addConverterFactory(GsonConverterFactory.create())
+    /** Client cho API cần đăng nhập: thêm [AuthInterceptor]. */
+    private val authorizedClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .addInterceptor(AuthInterceptor(UserSession.tokens, ::postRefresh))
             .build()
     }
 
+    private val retrofit: Retrofit by lazy { retrofitWith(httpClient) }
+
+    private val authorizedRetrofit: Retrofit by lazy { retrofitWith(authorizedClient) }
+
     val onboarding: OnboardingApi by lazy { retrofit.create(OnboardingApi::class.java) }
+
+    val auth: AuthApi by lazy { retrofit.create(AuthApi::class.java) }
+
+    val session: SessionApi by lazy { authorizedRetrofit.create(SessionApi::class.java) }
+
+    val accounts: AccountApi by lazy { authorizedRetrofit.create(AccountApi::class.java) }
+
+    val transfers: TransferApi by lazy { authorizedRetrofit.create(TransferApi::class.java) }
+
+    private fun retrofitWith(client: OkHttpClient): Retrofit =
+        Retrofit.Builder()
+            .baseUrl(BuildConfig.API_BASE_URL)
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+
+    /** API 2 của auth-api.md. Chạy đồng bộ trên luồng của request đang chờ token mới. */
+    private fun postRefresh(refreshToken: String): Response {
+        val body = Gson().toJson(RefreshRequest(refreshToken)).toRequestBody("application/json".toMediaType())
+        val request = Request.Builder()
+            .url(BuildConfig.API_BASE_URL + "auth-client/v1/auth/refresh")
+            .post(body)
+            .build()
+        return httpClient.newCall(request).execute()
+    }
 
     /**
      * Mã thiết bị: tự sinh lần đầu mở app rồi giữ cố định (giao dịch mở tài khoản gắn với mã này,
@@ -65,8 +101,10 @@ object ApiClient {
  * OCR và so khớp khuôn mặt chạy mô hình nhận dạng nên lâu nhất.
  */
 fun readTimeoutSeconds(path: String): Int = when {
-    path.endsWith("/id-card/ocr") || path.endsWith("/face/compare") -> 120
+    path.endsWith("/id-card/ocr") || path.endsWith("/face/compare") || path.endsWith("/confirm-face") -> 120
     // Gửi OTP mất vài giây để gửi email, BE khuyên chờ như API tải ảnh
-    path.endsWith("/id-card") || path.endsWith("/register") || path.endsWith("/otp/send") -> 60
+    path.endsWith("/id-card") || path.endsWith("/register") || path.endsWith("/otp/send") ||
+        path.endsWith("/transfer-client/v1/transfers") ||
+        (path.contains("/transfer-client/") && path.endsWith("/confirm")) -> 60
     else -> 30
 }

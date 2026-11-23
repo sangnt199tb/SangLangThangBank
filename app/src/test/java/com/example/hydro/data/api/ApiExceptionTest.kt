@@ -79,5 +79,8 @@ class ApiExceptionTest {
         assertEquals(60, readTimeoutSeconds("/onboard-client/v1/onboarding/register"))
         assertEquals(30, readTimeoutSeconds("/onboard-client/v1/captcha"))
         assertEquals(30, readTimeoutSeconds("/onboard-client/v1/onboarding/confirm"))
+        assertEquals(60, readTimeoutSeconds("/transfer-client/v1/transfers"))
+        assertEquals(60, readTimeoutSeconds("/transfer-client/v1/transfers/TF1/confirm"))
+        assertEquals(120, readTimeoutSeconds("/transfer-client/v1/transfers/TF1/confirm-face"))
     }
 }

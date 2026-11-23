@@ -1,5 +1,7 @@
 package com.example.hydro.ui.home
 
+import com.example.hydro.ui.statement.StatementDialog
+import com.example.hydro.ui.components.PdfViewerDialog
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,6 +58,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.hydro.data.api.DeviceItem
+import com.example.hydro.data.account.tierLabel
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import com.example.hydro.R
 import com.example.hydro.data.account.BankAccount
 import com.example.hydro.data.account.HomeData
@@ -72,13 +78,13 @@ import kotlinx.coroutines.launch
 /** Thẻ tài khoản đè lên phần đầu màu đỏ một đoạn bằng chừng này. */
 private val HeaderOverlap = 56.dp
 
-/** Các tiện ích trên màn chính. Hiện chưa có chức năng nào làm xong. */
+/** Các tiện ích trên màn chính. Đã làm: chuyển tiền, quét QR, mở tài khoản số đẹp. */
 private enum class QuickAction(val label: String, @param:DrawableRes val icon: Int) {
     TRANSFER("Chuyển tiền", R.drawable.ic_transfer),
     QR("Quét QR", R.drawable.ic_qr),
     TOP_UP("Nạp tiền\nđiện thoại", R.drawable.ic_smartphone),
     BILL("Thanh toán\nhoá đơn", R.drawable.ic_receipt),
-    SAVINGS("Tiết kiệm", R.drawable.ic_bank),
+    OPEN_ACCOUNT("Mở tài khoản\nsố đẹp", R.drawable.ic_bank),
     CARD("Thẻ", R.drawable.ic_card),
 }
 
@@ -89,6 +95,12 @@ private enum class QuickAction(val label: String, @param:DrawableRes val icon: I
 @Composable
 fun HomeScreen(
     onLoggedOut: () -> Unit,
+    onEnableBiometric: () -> Unit,
+    onOpenAccount: () -> Unit,
+    onTransfer: () -> Unit = {},
+    onHistory: (balanceVisible: Boolean) -> Unit = {},
+    onScanQr: () -> Unit = {},
+    onReceiveQr: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel(),
 ) {
@@ -100,10 +112,27 @@ fun HomeScreen(
         if (state.isLoggedOut || state.isSessionExpired) onLoggedOut()
     }
 
+    LaunchedEffect(state.biometricMessage) {
+        val message = state.biometricMessage ?: return@LaunchedEffect
+        viewModel.onBiometricMessageShown()
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarHostState.showSnackbar(message)
+    }
+
     HomeContent(
         state = state,
         onToggleBalance = viewModel::toggleBalanceVisible,
         onLogout = viewModel::logout,
+        onRetry = viewModel::retry,
+        onEnableBiometric = onEnableBiometric,
+        onOpenAccount = onOpenAccount,
+        onTransfer = onTransfer,
+        onHistory = { onHistory(state.isBalanceVisible) },
+        onScanQr = onScanQr,
+        onReceiveQr = onReceiveQr,
+        onDisableBiometric = viewModel::disableBiometric,
+        onOpenContract = viewModel::openContract,
+        onStatementEmailChange = viewModel::setStatementEmail,
         onFeatureClick = { label ->
             // TODO: làm từng chức năng khi có API của BE
             scope.launch {
@@ -114,6 +143,16 @@ fun HomeScreen(
         snackbarHostState = snackbarHostState,
         modifier = modifier,
     )
+
+    state.contractPdf?.let { pdf ->
+        PdfViewerDialog(
+            title = "Thoả thuận mở tài khoản",
+            pdf = pdf,
+            fileName = "thoa-thuan-mo-tai-khoan.pdf",
+            onDismiss = viewModel::onContractClosed,
+            allowShare = true,
+        )
+    }
 }
 
 /** Phần giao diện chỉ hiển thị theo [state], không chứa logic: dễ xem trước (Preview). */
@@ -122,11 +161,48 @@ private fun HomeContent(
     state: HomeUiState,
     onToggleBalance: () -> Unit,
     onLogout: () -> Unit,
+    onRetry: () -> Unit,
+    onEnableBiometric: () -> Unit,
+    onDisableBiometric: () -> Unit,
     onFeatureClick: (label: String) -> Unit,
+    onOpenAccount: () -> Unit = {},
+    onTransfer: () -> Unit = {},
+    onHistory: () -> Unit = {},
+    onScanQr: () -> Unit = {},
+    onReceiveQr: () -> Unit = {},
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    onOpenContract: () -> Unit = {},
+    onStatementEmailChange: (Boolean) -> Unit = {},
 ) {
+    var showStatement by rememberSaveable { mutableStateOf(false) }
+    val homeData = state.data
+    if (showStatement && homeData != null) {
+        StatementDialog(
+            accounts = homeData.accounts,
+            selectedAccount = homeData.account.number,
+            onDismiss = { showStatement = false },
+        )
+    }
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
+    var showDisableBiometricDialog by rememberSaveable { mutableStateOf(false) }
+
+    if (showDisableBiometricDialog) {
+        AlertDialog(
+            onDismissRequest = { showDisableBiometricDialog = false },
+            title = { Text("Tắt đăng nhập bằng vân tay") },
+            text = { Text("Bạn sẽ phải đăng nhập bằng mật khẩu. Muốn bật lại cần xác thực OTP qua email.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDisableBiometricDialog = false
+                    onDisableBiometric()
+                }) { Text("Tắt") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisableBiometricDialog = false }) { Text("Huỷ") }
+            },
+        )
+    }
 
     if (showLogoutDialog) {
         AlertDialog(
@@ -164,19 +240,61 @@ private fun HomeContent(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                AccountCard(
-                    account = state.data?.account,
-                    isLoading = state.isLoading,
-                    isBalanceVisible = state.isBalanceVisible,
-                    onToggleBalance = onToggleBalance,
-                )
+                val accounts = state.data?.accounts.orEmpty()
+                if (accounts.size > 1) {
+                    AccountsPager(
+                        accounts = accounts,
+                        isBalanceVisible = state.isBalanceVisible,
+                        onToggleBalance = onToggleBalance,
+                        onReceiveQr = onReceiveQr,
+                    )
+                } else {
+                    AccountCard(
+                        account = state.data?.account,
+                        isLoading = state.isLoading,
+                        errorMessage = state.errorMessage,
+                        isBalanceVisible = state.isBalanceVisible,
+                        onToggleBalance = onToggleBalance,
+                        onRetry = onRetry,
+                        onReceiveQr = onReceiveQr,
+                    )
+                }
 
-                QuickActions(onClick = { onFeatureClick(it.label) })
+                QuickActions(onClick = {
+                    when (it) {
+                        QuickAction.OPEN_ACCOUNT -> onOpenAccount()
+                        QuickAction.TRANSFER -> onTransfer()
+                        QuickAction.QR -> onScanQr()
+                        else -> onFeatureClick(it.label)
+                    }
+                })
 
                 RecentTransactions(
                     transactions = state.data?.recentTransactions,
                     isBalanceVisible = state.isBalanceVisible,
+                    onSeeAll = onHistory,
                 )
+
+                if (state.biometricAvailable) {
+                    BiometricCard(
+                        enabled = state.biometricEnabled,
+                        updating = state.isBiometricUpdating,
+                        onToggle = { turnOn -> if (turnOn) onEnableBiometric() else showDisableBiometricDialog = true },
+                    )
+                }
+
+                state.devices?.let { DevicesCard(it) }
+
+                if (homeData != null) {
+                    StatementCard(
+                        emailEnabled = homeData.statementEmailEnabled,
+                        updating = state.isStatementEmailUpdating,
+                        onDownload = { showStatement = true },
+                        onEmailChange = onStatementEmailChange,
+                    )
+                }
+
+                ContractCard(loading = state.isContractLoading, onOpen = onOpenContract)
 
                 Spacer(Modifier.navigationBarsPadding())
             }
@@ -259,14 +377,66 @@ private fun HomeHeader(
 }
 
 /** Thẻ tài khoản thanh toán: số tài khoản và số dư (bấm con mắt để hiện/ẩn). */
+/** Nhiều tài khoản: vuốt ngang để xem từng tài khoản, chấm bên dưới cho biết đang ở tài khoản nào. */
+@Composable
+private fun AccountsPager(
+    accounts: List<BankAccount>,
+    isBalanceVisible: Boolean,
+    onToggleBalance: () -> Unit,
+    onReceiveQr: () -> Unit,
+) {
+    val pagerState = rememberPagerState(pageCount = { accounts.size })
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        HorizontalPager(state = pagerState, pageSpacing = 12.dp) { page ->
+            AccountCard(
+                account = accounts[page],
+                isLoading = false,
+                errorMessage = null,
+                isBalanceVisible = isBalanceVisible,
+                onToggleBalance = onToggleBalance,
+                onRetry = {},
+                onReceiveQr = onReceiveQr,
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 8.dp),
+        ) {
+            repeat(accounts.size) { index ->
+                Box(
+                    modifier = Modifier
+                        .size(if (index == pagerState.currentPage) 8.dp else 6.dp)
+                        .background(
+                            if (index == pagerState.currentPage) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline,
+                            CircleShape,
+                        ),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun AccountCard(
     account: BankAccount?,
     isLoading: Boolean,
+    errorMessage: String?,
     isBalanceVisible: Boolean,
     onToggleBalance: () -> Unit,
+    onRetry: () -> Unit,
+    onReceiveQr: () -> Unit = {},
 ) {
     HomeCard {
+        if (!isLoading && account == null) {
+            Text(
+                text = errorMessage ?: "Chưa tải được thông tin tài khoản.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onRetry) { Text("Thử lại") }
+            return@HomeCard
+        }
         if (isLoading || account == null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -280,16 +450,20 @@ private fun AccountCard(
         }
 
         Text(
-            text = account.name,
+            text = account.name + (account.tier?.takeIf { it != "STANDARD" }?.let { " · " + tierLabel(it) } ?: ""),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
-        Text(
-            text = formatAccountNumber(account.number),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = formatAccountNumber(account.number),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onReceiveQr) { Text("Mã QR") }
+        }
+        Spacer(Modifier.height(8.dp))
         Text(
             text = "Số dư khả dụng",
             style = MaterialTheme.typography.bodySmall,
@@ -380,13 +554,18 @@ private fun QuickActionItem(
 private fun RecentTransactions(
     transactions: List<Transaction>?,
     isBalanceVisible: Boolean,
+    onSeeAll: () -> Unit = {},
 ) {
     HomeCard {
-        Text(
-            text = "Giao dịch gần đây",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Giao dịch gần đây",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onSeeAll) { Text("Xem tất cả") }
+        }
         Spacer(Modifier.height(4.dp))
         when {
             transactions == null -> Unit // đang tải, thẻ tài khoản đã có vòng xoay
@@ -457,6 +636,179 @@ private fun TransactionRow(transaction: Transaction, isBalanceVisible: Boolean) 
 }
 
 /** Thẻ trắng bo góc dùng chung cho các khối trên màn chính. */
+/** Công tắc đăng nhập bằng vân tay. Bật: sang màn OTP + quét vân tay. Tắt: hỏi lại rồi tắt. */
+@Composable
+private fun BiometricCard(enabled: Boolean, updating: Boolean, onToggle: (Boolean) -> Unit) {
+    HomeCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = painterResource(R.drawable.ic_fingerprint),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+            ) {
+                Text(
+                    text = "Đăng nhập bằng vân tay",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = if (enabled) "Đang bật trên thiết bị này" else "Đăng nhập nhanh, không cần gõ mật khẩu",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                enabled = !updating,
+            )
+        }
+    }
+}
+
+/**
+ * Sao kê (docs/design/sao-ke-tai-khoan.md): khách chủ động tải sao kê bất cứ lúc nào, và bật / tắt email sao kê
+ * gửi đầu mỗi tháng.
+ */
+@Composable
+private fun StatementCard(
+    emailEnabled: Boolean,
+    updating: Boolean,
+    onDownload: () -> Unit,
+    onEmailChange: (Boolean) -> Unit,
+) {
+    HomeCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Sao kê tài khoản",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Tải sao kê tối đa 3 tháng, xem, lưu về máy hoặc chia sẻ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onDownload) { Text("Tải sao kê", fontWeight = FontWeight.SemiBold) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            Text(
+                text = "Nhận sao kê qua email đầu mỗi tháng",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.Switch(checked = emailEnabled, onCheckedChange = onEmailChange, enabled = !updating)
+        }
+    }
+}
+
+/** Xem lại Thoả thuận mở và sử dụng tài khoản thanh toán khách đã đồng ý khi mở tài khoản (PDF). */
+@Composable
+private fun ContractCard(loading: Boolean, onOpen: () -> Unit) {
+    HomeCard {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.clickable(enabled = !loading, onClick = onOpen),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Hợp đồng mở tài khoản",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Xem lại, lưu thoả thuận bạn đã đồng ý khi mở tài khoản",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+                Text("Xem", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** Thiết bị đăng nhập: máy đang dùng và các máy đã gỡ gần nhất (tối đa 2 dòng lịch sử cho gọn). */
+@Composable
+private fun DevicesCard(devices: List<DeviceItem>) {
+    HomeCard {
+        Text(
+            text = "Thiết bị đăng nhập",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "Tài khoản chỉ dùng trên một thiết bị. Đăng nhập máy khác cần xác thực OTP và khuôn mặt.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
+        val shown = devices.take(3)
+        if (shown.isEmpty()) {
+            Text(
+                text = "Chưa có thông tin thiết bị.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        }
+        shown.forEachIndexed { index, device ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            DeviceRow(device)
+        }
+    }
+}
+
+@Composable
+private fun DeviceRow(device: DeviceItem) {
+    val trusted = device.status == "TRUSTED"
+    Column(modifier = Modifier.padding(vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = device.deviceName ?: "Thiết bị không rõ tên",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = when {
+                    trusted && device.current == true -> "Máy này"
+                    trusted -> "Đang dùng"
+                    else -> "Đã gỡ"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (trusted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val detail = if (trusted) {
+            "Xác thực lúc ${formatIsoDateTime(device.boundAt)}"
+        } else {
+            val reason = when (device.revokeReason) {
+                "REPLACED" -> "đăng nhập máy khác"
+                "STAFF_LOCK" -> "ngân hàng khoá theo yêu cầu"
+                else -> null
+            }
+            "Gỡ lúc ${formatIsoDateTime(device.revokedAt)}" + (reason?.let { " ($it)" } ?: "")
+        }
+        Text(
+            text = listOfNotNull(device.osVersion, detail).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun HomeCard(content: @Composable () -> Unit) {
     Card(
@@ -482,7 +834,7 @@ private fun HomePreview() {
                 isLoading = false,
                 isBalanceVisible = true,
                 data = HomeData(
-                    account = BankAccount("190320268888", "Tài khoản thanh toán", 25_750_000),
+                    account = BankAccount("19030000000001", "Tài khoản thanh toán", 25_750_000),
                     recentTransactions = listOf(
                         Transaction("Nhận lương tháng 9", "05/10/2026 08:30", 15_000_000),
                         Transaction("Thanh toán tiền điện", "03/10/2026 10:05", -820_000),
@@ -491,6 +843,9 @@ private fun HomePreview() {
             ),
             onToggleBalance = {},
             onLogout = {},
+            onRetry = {},
+            onEnableBiometric = {},
+            onDisableBiometric = {},
             onFeatureClick = {},
             snackbarHostState = remember { SnackbarHostState() },
         )

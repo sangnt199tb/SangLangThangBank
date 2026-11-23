@@ -1,8 +1,10 @@
 package com.example.hydro.ui.nfc
 
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.nfc.NfcAdapter
 import android.os.Bundle
 import android.provider.Settings
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -42,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.hydro.R
@@ -84,11 +89,23 @@ fun NfcScanScreen(
     val context = LocalContext.current
     val state = viewModel.uiState
 
-    // Kiểm tra lại mỗi lần quay về app, vì khách có thể vừa vào Cài đặt bật NFC
+    // Kiểm tra lại mỗi lần quay về app (khách vừa vào Cài đặt), và nghe hệ thống báo NFC đổi trạng thái: bật bằng thanh
+    // cài đặt nhanh thì app không bị tạm dừng, và lúc quay lại NFC có thể vẫn đang "đang bật" chứ chưa bật xong
     var nfcStatus by remember { mutableStateOf(context.nfcStatus()) }
     LifecycleResumeEffect(Unit) {
         nfcStatus = context.nfcStatus()
         onPauseOrDispose { }
+    }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context, intent: Intent) {
+                nfcStatus = context.nfcStatus()
+            }
+        }
+        ContextCompat.registerReceiver(
+            context, receiver, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose { context.unregisterReceiver(receiver) }
     }
 
     LaunchedEffect(state.isCompleted) {
@@ -104,9 +121,6 @@ fun NfcScanScreen(
     NfcScanContent(
         state = state,
         nfcStatus = nfcStatus,
-        onIdNumberChange = viewModel::onIdNumberChange,
-        onDateOfBirthChange = viewModel::onDateOfBirthChange,
-        onExpiryDateChange = viewModel::onExpiryDateChange,
         onStartScan = viewModel::startScan,
         onCancelScan = viewModel::cancelScan,
         onContinue = viewModel::continueNext,
@@ -116,13 +130,14 @@ fun NfcScanScreen(
     )
 }
 
+/**
+ * Bố cục vừa một màn hình, không phải vuốt: tiêu đề, khu vực quét chiếm phần còn lại với
+ * nút bấm luôn ở đáy. Màn hình quá thấp thì chỉ phần giữa khu vực quét cuộn, nút vẫn hiện.
+ */
 @Composable
 private fun NfcScanContent(
     state: NfcScanUiState,
     nfcStatus: NfcStatus,
-    onIdNumberChange: (String) -> Unit,
-    onDateOfBirthChange: (String) -> Unit,
-    onExpiryDateChange: (String) -> Unit,
     onStartScan: () -> Unit,
     onCancelScan: () -> Unit,
     onContinue: () -> Unit,
@@ -134,96 +149,115 @@ private fun NfcScanContent(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState()),
+            .imePadding(),
     ) {
         BrandHeader(
             title = "Quét chip CCCD",
-            subtitle = "Đọc thông tin từ chip trên căn cước công dân bằng NFC để xác minh danh tính.",
+            subtitle = "Áp mặt sau CCCD vào lưng điện thoại để đọc chip.",
             onBack = onBack,
         )
 
         Column(
             modifier = Modifier
+                .weight(1f)
                 .offset(y = -BrandHeaderOverlap)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ChipKeyCard(
-                state = state,
-                enabled = state.phase == NfcPhase.IDLE || state.phase == NfcPhase.ERROR,
-                onIdNumberChange = onIdNumberChange,
-                onDateOfBirthChange = onDateOfBirthChange,
-                onExpiryDateChange = onExpiryDateChange,
-            )
-
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     if (nfcStatus != NfcStatus.ENABLED) {
                         NfcStatusBanner(status = nfcStatus, onOpenNfcSettings = onOpenNfcSettings)
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(8.dp))
                     }
 
-                    NfcIllustration(phase = state.phase)
-
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = phaseTitle(state.phase),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = when (state.phase) {
-                            NfcPhase.READING -> state.step.label
-                            NfcPhase.ERROR -> state.error.orEmpty()
-                            else -> phaseDescription(state.phase)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.phase == NfcPhase.ERROR) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                    )
-
-                    // Thanh tiến độ luôn giữ chỗ để giao diện không bị giật khi chuyển bước
-                    Box(
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                         modifier = Modifier
+                            .weight(1f)
                             .fillMaxWidth()
-                            .padding(top = 16.dp)
-                            .height(24.dp),
-                        contentAlignment = Alignment.Center,
+                            .verticalScroll(rememberScrollState()),
                     ) {
-                        if (state.phase == NfcPhase.READING) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                LinearProgressIndicator(
-                                    progress = { state.progress / 100f },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(6.dp),
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = "${state.progress}%",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                        NfcIllustration(phase = state.phase)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = phaseTitle(state.phase),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = when (state.phase) {
+                                NfcPhase.READING -> state.step.label
+                                NfcPhase.ERROR -> state.error.orEmpty()
+                                else -> phaseDescription(state.phase)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (state.phase == NfcPhase.ERROR) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            textAlign = TextAlign.Center,
+                        )
+
+                        // Thanh tiến độ luôn giữ chỗ để giao diện không bị giật khi chuyển bước
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .height(20.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (state.phase == NfcPhase.READING) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    LinearProgressIndicator(
+                                        progress = { state.progress / 100f },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(6.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = "${state.progress}%",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
+                        }
+
+                        if (state.phase == NfcPhase.IDLE || state.phase == NfcPhase.WAITING ||
+                            state.phase == NfcPhase.ERROR
+                        ) {
+                            Spacer(Modifier.height(4.dp))
+                            ScanTips()
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
+                    if (state.phase == NfcPhase.ERROR && state.needsIdRetake) {
+                        OutlinedButton(
+                            onClick = onBack,
+                            shape = ButtonShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                        ) {
+                            Text("Chụp lại CCCD", fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
                     when (state.phase) {
                         NfcPhase.IDLE, NfcPhase.ERROR -> Button(
                             onClick = onStartScan,
@@ -262,17 +296,6 @@ private fun NfcScanContent(
                     }
                 }
             }
-
-            ScanGuide()
-
-            Text(
-                text = "(Bản demo: giải mã chip ngay trên máy, chưa gửi lên server kiểm tra)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
             Spacer(Modifier.navigationBarsPadding())
         }
     }
@@ -304,27 +327,27 @@ private fun NfcIllustration(phase: NfcPhase) {
     }
     val isScanning = phase == NfcPhase.WAITING || phase == NfcPhase.READING
 
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(168.dp)) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(128.dp)) {
         if (isScanning) {
             PulseWaves(color = colors.primary)
         } else {
             Box(
                 Modifier
-                    .size(128.dp)
+                    .size(100.dp)
                     .background(circleColor.copy(alpha = 0.12f), CircleShape),
             )
         }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(88.dp)
+                .size(68.dp)
                 .background(circleColor, CircleShape),
         ) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(34.dp),
             )
         }
     }
@@ -341,7 +364,7 @@ private fun PulseWaves(color: Color) {
         label = "pulseProgress",
     )
     Canvas(Modifier.fillMaxSize()) {
-        val minRadius = 44.dp.toPx()
+        val minRadius = 34.dp.toPx()
         val maxRadius = size.minDimension / 2
         // Vòng thứ hai chậm hơn nửa nhịp để sóng nối tiếp nhau
         listOf(progress, (progress + 0.5f) % 1f).forEach { p ->
@@ -382,44 +405,40 @@ private fun NfcStatusBanner(status: NfcStatus, onOpenNfcSettings: () -> Unit) {
     }
 }
 
+/** Mẹo quét ngắn gọn, nằm ngay trong khu vực quét (không thành thẻ riêng để vừa một màn hình). */
 @Composable
-private fun ScanGuide() {
-    val steps = listOf(
-        "Tháo ốp lưng điện thoại nếu ốp dày hoặc có kim loại.",
-        "Đặt mặt sau CCCD (mặt có chip) sát lưng điện thoại, gần vị trí camera.",
-        "Giữ yên thẻ khoảng 5–10 giây đến khi đọc xong. Nếu không nhận thẻ, thử dịch thẻ lên xuống từ từ.",
+private fun ScanTips() {
+    val tips = listOf(
+        "Tháo ốp lưng nếu ốp dày hoặc có kim loại",
+        "Áp mặt sau CCCD sát lưng máy, gần camera",
+        "Giữ yên 5–10 giây; không nhận thì dịch thẻ từ từ",
     )
     Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
-            .padding(20.dp),
+            .background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Text(
-            text = "Hướng dẫn quét chip",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        steps.forEachIndexed { index, step ->
-            Row {
+        tips.forEachIndexed { index, tip ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(18.dp)
                         .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                 ) {
                     Text(
                         text = "${index + 1}",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = step,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = tip,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -464,23 +483,17 @@ private fun Context.openNfcSettings() {
     }
 }
 
-@Preview(showBackground = true, heightDp = 1000)
+@Preview(showBackground = true, widthDp = 360, heightDp = 760)
 @Composable
 private fun NfcScanReadingPreview() {
     HydroTheme {
         NfcScanContent(
             state = NfcScanUiState(
-                idNumber = "001095012345",
-                dateOfBirth = "15051995",
-                expiryDate = "15052035",
                 phase = NfcPhase.READING,
                 progress = 45,
                 step = ChipReadStep.PORTRAIT,
             ),
             nfcStatus = NfcStatus.ENABLED,
-            onIdNumberChange = {},
-            onDateOfBirthChange = {},
-            onExpiryDateChange = {},
             onStartScan = {},
             onCancelScan = {},
             onContinue = {},
@@ -490,16 +503,13 @@ private fun NfcScanReadingPreview() {
     }
 }
 
-@Preview(showBackground = true, heightDp = 1000)
+@Preview(showBackground = true, widthDp = 360, heightDp = 760)
 @Composable
 private fun NfcScanDisabledPreview() {
     HydroTheme {
         NfcScanContent(
-            state = NfcScanUiState(idNumberError = "Số CCCD gồm 12 chữ số.", idNumber = "0010950"),
+            state = NfcScanUiState(),
             nfcStatus = NfcStatus.DISABLED,
-            onIdNumberChange = {},
-            onDateOfBirthChange = {},
-            onExpiryDateChange = {},
             onStartScan = {},
             onCancelScan = {},
             onContinue = {},

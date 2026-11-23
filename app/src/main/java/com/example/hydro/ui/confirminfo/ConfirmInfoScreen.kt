@@ -23,11 +23,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import com.example.hydro.ui.components.PdfViewerDialog
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,13 +56,11 @@ private val CardShape = RoundedCornerShape(20.dp)
 /**
  * Màn xác nhận thông tin đọc từ chip CCCD.
  * [onSubmitted] được gọi khi khách xác nhận xong, [onBack] khi bấm quay lại (cũng dùng để quét lại chip),
- * [onRetakeIdCard] khi server báo thông tin chip không khớp ảnh CCCD và khách bấm "Chụp lại CCCD".
  */
 @Composable
 fun ConfirmInfoScreen(
     onSubmitted: () -> Unit,
     onBack: () -> Unit,
-    onRetakeIdCard: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ConfirmInfoViewModel = viewModel(),
 ) {
@@ -79,9 +78,22 @@ fun ConfirmInfoScreen(
         onConfirmedChange = viewModel::onConfirmedChange,
         onSubmit = viewModel::submit,
         onBack = onBack,
-        onRetakeIdCard = onRetakeIdCard,
         modifier = modifier,
+        onOpenContract = viewModel::openContract,
     )
+
+    val contract = state.contract
+    if (state.isContractOpen && contract != null) {
+        PdfViewerDialog(
+            title = "Thoả thuận mở và sử dụng tài khoản thanh toán",
+            pdf = contract.bytes,
+            fileName = "thoa-thuan-mo-tai-khoan.pdf",
+            onDismiss = viewModel::onContractClosed,
+            acceptLabel = "Tôi đã đọc và đồng ý",
+            requireReadToEnd = true,
+            onAccept = viewModel::onContractAccepted,
+        )
+    }
 }
 
 @Composable
@@ -90,8 +102,8 @@ private fun ConfirmInfoContent(
     onConfirmedChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     onBack: () -> Unit,
-    onRetakeIdCard: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenContract: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -146,6 +158,13 @@ private fun ConfirmInfoContent(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
 
+                ContractCard(
+                    accepted = state.contractAccepted,
+                    loading = state.isContractLoading,
+                    enabled = !state.isSubmitting,
+                    onOpen = onOpenContract,
+                )
+
                 ConfirmCheckbox(
                     checked = state.isConfirmed,
                     onCheckedChange = onConfirmedChange,
@@ -160,18 +179,6 @@ private fun ConfirmInfoContent(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                }
-
-                if (state.needsIdRetake) {
-                    OutlinedButton(
-                        onClick = onRetakeIdCard,
-                        shape = ButtonShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                    ) {
-                        Text("Chụp lại CCCD", fontWeight = FontWeight.SemiBold)
-                    }
                 }
 
                 Button(
@@ -310,6 +317,55 @@ private fun InfoSection(title: String, rows: List<Pair<String, String>>) {
     }
 }
 
+/**
+ * Thoả thuận mở tài khoản (docs/design/hop-dong-mo-tai-khoan.md, repo ebank-system): khách phải mở xem, đọc tới trang
+ * cuối và bấm đồng ý trước khi xác nhận. Server lưu đúng tệp khách đã xem.
+ */
+@Composable
+private fun ContractCard(
+    accepted: Boolean,
+    loading: Boolean,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+) {
+    Card(
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Thoả thuận mở tài khoản",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = if (accepted) {
+                    "Bạn đã đọc và đồng ý thoả thuận. Bản thoả thuận sẽ được gửi qua email sau khi mở tài khoản."
+                } else {
+                    "Thoả thuận đã điền sẵn thông tin của bạn, gồm hạn mức giao dịch của tài khoản mở trực tuyến. " +
+                        "Vui lòng đọc hết và đồng ý trước khi xác nhận."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onOpen,
+                enabled = enabled && !loading,
+                shape = ButtonShape,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(if (accepted) "Đã đồng ý · Xem lại thoả thuận" else "Xem thoả thuận")
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConfirmCheckbox(
     checked: Boolean,
@@ -378,7 +434,6 @@ private fun ConfirmInfoPreview() {
             onConfirmedChange = {},
             onSubmit = {},
             onBack = {},
-            onRetakeIdCard = {},
         )
     }
 }

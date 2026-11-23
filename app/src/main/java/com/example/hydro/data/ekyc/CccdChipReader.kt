@@ -15,14 +15,15 @@ interface CccdChipReader {
         key: ChipAccessKey,
         onCardDetected: () -> Unit,
         onProgress: (percent: Int, step: ChipReadStep) -> Unit,
-    ): CitizenInfo
+    ): ChipReadResult
 }
 
 /** Lỗi khi đọc chip, [message] là câu hiển thị thẳng cho khách. */
 class ChipReadException(message: String) : Exception(message)
 
 /**
- * Bản giả lập: không cần NFC, không cần thẻ thật, lúc nào cũng đọc thành công.
+ * Bản giả lập: không cần NFC, không cần thẻ thật, lúc nào cũng đọc thành công. Dữ liệu rỗng nên server sẽ báo
+ * `VALIDATION_ERROR` ở API 6a: chỉ dùng để xem giao diện màn quét.
  * Muốn thử luồng mà không có thẻ thì đổi `reader` trong `NfcScanViewModel` sang lớp này.
  */
 class MockCccdChipReader : CccdChipReader {
@@ -31,7 +32,7 @@ class MockCccdChipReader : CccdChipReader {
         key: ChipAccessKey,
         onCardDetected: () -> Unit,
         onProgress: (percent: Int, step: ChipReadStep) -> Unit,
-    ): CitizenInfo {
+    ): ChipReadResult {
         delay(2000) // giả vờ chờ khách áp thẻ
         onCardDetected()
         for (percent in 0..100 step 5) {
@@ -44,7 +45,7 @@ class MockCccdChipReader : CccdChipReader {
             onProgress(percent, step)
             delay(120)
         }
-        return SAMPLE_CITIZEN
+        return ChipReadResult(ChipRawData(sod = "", dg2 = "", dg13 = ""), portrait = null)
     }
 
     companion object {

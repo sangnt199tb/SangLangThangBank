@@ -37,7 +37,7 @@ class XVerifyChipReader(context: Context) : CccdChipReader {
         key: ChipAccessKey,
         onCardDetected: () -> Unit,
         onProgress: (percent: Int, step: ChipReadStep) -> Unit,
-    ): CitizenInfo = try {
+    ): ChipReadResult = try {
         readChip(key, onCardDetected, onProgress)
     } catch (e: LinkageError) {
         // SDK gọi tới hàm/class không có trong thư viện đi kèm (sai phiên bản jmrtd, BouncyCastle...).
@@ -49,7 +49,7 @@ class XVerifyChipReader(context: Context) : CccdChipReader {
         key: ChipAccessKey,
         onCardDetected: () -> Unit,
         onProgress: (percent: Int, step: ChipReadStep) -> Unit,
-    ): CitizenInfo {
+    ): ChipReadResult {
         val mrzInfo = try {
             // SDK nhận số CCCD 12 số (tự lấy 9 số cuối) và ngày dạng ddMMyyyy
             EidFacade.createMrzInfo(key.idNumber, key.dateOfBirth, key.expiryDate)
@@ -60,7 +60,7 @@ class XVerifyChipReader(context: Context) : CccdChipReader {
         val tag = NfcTagSource.awaitTag()
         onCardDetected()
         try {
-            return readEid(tag, mrzInfo, onProgress).toCitizenInfo()
+            return readEid(tag, mrzInfo, onProgress).toResult()
         } finally {
             // SDK giữ trạng thái chung cho cả app: dọn đi để lần quét sau không bị kẹt
             EidFacade.removeReadNfc()
@@ -124,32 +124,20 @@ class XVerifyChipReader(context: Context) : CccdChipReader {
         else -> GENERAL_ERROR_MESSAGE
     }
 
-    /** Đổi dữ liệu SDK sang [CitizenInfo]. Giải mã ảnh chân dung khá nặng nên làm ở luồng nền. */
-    private suspend fun Eid.toCitizenInfo(): CitizenInfo = withContext(Dispatchers.Default) {
-        // Thông tin chữ nằm trong nhóm DG13 của chip
-        val details = personOptionalDetails
-            ?: throw ChipReadException("Không đọc được thông tin trong chip. Vui lòng thử lại.")
-        // TODO: kiểm tra trên thẻ thật định dạng ngày SDK trả về (màn xác nhận đang hiện dạng dd/MM/yyyy)
-        CitizenInfo(
-            idNumber = details.eidNumber.clean(),
-            oldIdNumber = details.oldEidNumber.clean().ifEmpty { null },
-            fullName = details.fullName.clean(),
-            dateOfBirth = details.dateOfBirth.clean(),
-            gender = details.gender.clean(),
-            nationality = details.nationality.clean(),
-            ethnicity = details.ethnicity.clean(),
-            placeOfOrigin = details.placeOfOrigin.clean(),
-            placeOfResidence = details.placeOfResidence.clean(),
-            issueDate = details.dateOfIssue.clean(),
-            expiryDate = details.dateOfExpiry.clean(),
-            religion = details.religion.clean().ifEmpty { null },
-            personalIdentification = details.personalIdentification.clean().ifEmpty { null },
-            fatherName = details.fatherName.clean().ifEmpty { null },
-            motherName = details.motherName.clean().ifEmpty { null },
-            // SDK chỉ trả ảnh khi dữ liệu ảnh khớp mã kiểm tra trong chip, nên có thể null
-            portrait = runCatching { faceImage }.getOrNull()?.asImageBitmap(),
+    /**
+     * Lấy dữ liệu gốc của chip để gửi server. Server tự xác minh chữ ký và đọc thông tin, app không đọc DG13 nữa.
+     * Giải mã ảnh chân dung khá nặng nên làm ở luồng nền.
+     */
+    private suspend fun Eid.toResult(): ChipReadResult = withContext(Dispatchers.Default) {
+        val raw = ChipRawData(
+            sod = sodFileEncoded.orEmpty(),
+            dg2 = dg2FileEncoded.orEmpty(),
+            dg13 = dg13FileEncoded.orEmpty(),
         )
+        if (raw.sod.isEmpty() || raw.dg2.isEmpty() || raw.dg13.isEmpty()) {
+            throw ChipReadException("Không đọc được thông tin trong chip. Vui lòng thử lại.")
+        }
+        // SDK chỉ trả ảnh khi dữ liệu ảnh khớp mã kiểm tra trong chip, nên có thể null
+        ChipReadResult(raw, portrait = runCatching { faceImage }.getOrNull()?.asImageBitmap())
     }
-
-    private fun String?.clean(): String = this?.trim().orEmpty()
 }

@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hydro.data.api.ApiException
 import com.example.hydro.data.ekyc.EkycSession
+import com.example.hydro.data.onboarding.OnboardingDocuments
 import com.example.hydro.data.onboarding.OnboardingRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -24,7 +25,15 @@ data class OnboardingUiState(
     val captchaId: String? = null,
     val captchaImage: ImageBitmap? = null,
     val isCaptchaLoading: Boolean = false,
+    /** Đồng ý điều khoản dịch vụ. */
     val acceptedTerms: Boolean = false,
+    /** Đồng ý xử lý dữ liệu cá nhân: ô riêng, không tích sẵn (Nghị định 13/2023). */
+    val acceptedPrivacy: Boolean = false,
+    /** Phiên bản văn bản đang hiệu lực (D0). null khi đang tải hoặc tải lỗi. */
+    val documents: OnboardingDocuments? = null,
+    /** Văn bản đang mở xem. */
+    val viewer: DocumentViewer? = null,
+    val isDocumentLoading: Boolean = false,
     val emailError: String? = null,
     val phoneError: String? = null,
     val misCodeError: String? = null,
@@ -34,6 +43,11 @@ data class OnboardingUiState(
     val isSubmitting: Boolean = false,
     val isSubmitted: Boolean = false,
 )
+
+/** Văn bản đang mở trong [com.example.hydro.ui.components.PdfViewerDialog]. */
+class DocumentViewer(val type: String, val title: String, val pdf: ByteArray, val fileName: String)
+
+val OnboardingUiState.acceptedAll: Boolean get() = acceptedTerms && acceptedPrivacy
 
 /**
  * ViewModel giữ trạng thái màn hình onboarding. Dữ liệu không bị mất khi xoay màn hình.
@@ -49,6 +63,7 @@ class OnboardingViewModel : ViewModel() {
 
     init {
         loadCaptcha()
+        loadDocuments()
     }
 
     fun onEmailChange(value: String) {
@@ -77,6 +92,44 @@ class OnboardingViewModel : ViewModel() {
         uiState = uiState.copy(acceptedTerms = accepted)
     }
 
+    fun onAcceptedPrivacyChange(accepted: Boolean) {
+        uiState = uiState.copy(acceptedPrivacy = accepted)
+    }
+
+    /** Mở văn bản [type] ([OnboardingDocuments.TERMS] hoặc [OnboardingDocuments.PRIVACY]) để khách đọc. */
+    fun openDocument(type: String) {
+        if (uiState.isDocumentLoading) return
+        uiState = uiState.copy(isDocumentLoading = true, errorMessage = null)
+        viewModelScope.launch {
+            uiState = try {
+                val documents = uiState.documents ?: OnboardingRepository.documents()
+                val document = if (type == OnboardingDocuments.PRIVACY) documents.privacy else documents.terms
+                val pdf = OnboardingRepository.document(document)
+                uiState.copy(
+                    documents = documents,
+                    isDocumentLoading = false,
+                    viewer = DocumentViewer(type, document.title.orEmpty(), pdf, "$type-${document.version}.pdf"),
+                )
+            } catch (e: ApiException) {
+                uiState.copy(isDocumentLoading = false, errorMessage = e.displayMessage)
+            }
+        }
+    }
+
+    /** Khách bấm "Tôi đã đọc và đồng ý" trong màn xem: tích ô tương ứng. */
+    fun onViewerAccepted() {
+        val viewer = uiState.viewer ?: return
+        uiState = if (viewer.type == OnboardingDocuments.PRIVACY) {
+            uiState.copy(acceptedPrivacy = true, viewer = null)
+        } else {
+            uiState.copy(acceptedTerms = true, viewer = null)
+        }
+    }
+
+    fun onViewerDismissed() {
+        uiState = uiState.copy(viewer = null)
+    }
+
     fun refreshCaptcha() {
         if (uiState.isSubmitting) return
         uiState = uiState.copy(captchaError = null)
@@ -85,8 +138,14 @@ class OnboardingViewModel : ViewModel() {
 
     fun submit() {
         val state = uiState
-        // Nút đã bị khoá khi chưa đồng ý điều khoản, kiểm tra lại cho chắc
-        if (state.isSubmitting || !state.acceptedTerms) return
+        // Nút đã bị khoá khi chưa đồng ý đủ hai văn bản, kiểm tra lại cho chắc
+        if (state.isSubmitting || !state.acceptedAll) return
+        val documents = state.documents
+        if (documents == null) {
+            uiState = state.copy(errorMessage = "Chưa tải được điều khoản. Vui lòng thử lại.")
+            loadDocuments()
+            return
+        }
 
         // Kiểm tra nhanh ở app để báo lỗi sớm, server sẽ kiểm tra lại
         val emailError = OnboardingValidator.validateEmail(state.email)
@@ -117,6 +176,8 @@ class OnboardingViewModel : ViewModel() {
                     misCode = state.misCode.ifEmpty { null },
                     captchaId = captchaId,
                     captchaAnswer = state.captchaInput,
+                    termsVersion = documents.terms.version.orEmpty(),
+                    privacyVersion = documents.privacy.version.orEmpty(),
                 )
                 OnboardingRepository.sendOtp()
                 uiState = uiState.copy(isSubmitting = false, isSubmitted = true)
@@ -126,6 +187,18 @@ class OnboardingViewModel : ViewModel() {
             // Captcha chỉ dùng được một lần: gọi API 2 xong (dù thành công hay lỗi) thì lấy mã mới,
             // để khách quay lại màn này vẫn gửi lại được
             loadCaptcha()
+        }
+    }
+
+    /** D0. Lỗi thì để null, khi khách mở văn bản hoặc bấm "Tiếp tục" sẽ tải lại. */
+    private fun loadDocuments() {
+        viewModelScope.launch {
+            try {
+                val documents = OnboardingRepository.documents()
+                uiState = uiState.copy(documents = documents)
+            } catch (e: ApiException) {
+                // Không báo ngay: khách chưa thao tác gì
+            }
         }
     }
 
@@ -153,6 +226,13 @@ class OnboardingViewModel : ViewModel() {
         )
         "CAPTCHA_INVALID" -> copy(captchaError = e.message)
         "MIS_CODE_NOT_FOUND" -> copy(misCodeError = e.message)
+        // Văn bản vừa có phiên bản mới: bỏ tích, tải lại để khách đọc và đồng ý bản mới
+        "TERMS_VERSION_OUTDATED" -> copy(
+            acceptedTerms = false,
+            acceptedPrivacy = false,
+            documents = null,
+            errorMessage = e.displayMessage,
+        ).also { loadDocuments() }
         else -> copy(errorMessage = e.displayMessage)
     }
 }

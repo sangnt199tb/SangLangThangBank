@@ -31,6 +31,12 @@ object EkycSession {
     /** Tên đăng nhập server gợi ý sau khi xác nhận thông tin. */
     var suggestedUsername: String? = null
 
+    /** Luồng VNeID: thẻ vừa quét QR (số CCCD đã che, họ tên) để khách kiểm tra đúng thẻ. */
+    var vneidCard: VneidCard? = null
+
+    /** Luồng VNeID: đã gửi yêu cầu chia sẻ, màn cuối hiện câu hướng dẫn và thời hạn. */
+    var vneidSubmitted: VneidSubmitted? = null
+
     /** Lý do phải làm lại từ đầu (giao dịch hết hạn...), màn nhập thông tin hiện câu này. */
     var restartMessage: String? = null
         private set
@@ -65,5 +71,13 @@ object EkycSession {
         citizenInfo = null
         selfie = null
         suggestedUsername = null
+        vneidCard = null
+        vneidSubmitted = null
     }
 }
+
+/** Thông tin đọc từ QR trên CCCD, server đã che bớt số CCCD. */
+data class VneidCard(val maskedIdNumber: String, val fullName: String)
+
+/** Kết quả gửi yêu cầu chia sẻ trên VNeID. */
+data class VneidSubmitted(val username: String, val expiresInSeconds: Long, val message: String)

@@ -14,6 +14,17 @@ fun formatSignedVnd(amount: Long): String =
     if (amount > 0) "+" + formatVnd(amount) else formatVnd(amount)
 
 /** Chia số tài khoản thành nhóm 4 số cho dễ đọc, ví dụ "190320268888" → "1903 2026 8888". */
+/**
+ * Giờ BE trả dạng ISO ("2026-11-12T08:30:15.123+07:00") thành "08:30 12/11/2026" (giờ của server, không đổi múi giờ).
+ * Không đọc được thì trả nguyên chuỗi. Không dùng java.time vì app chạy từ Android 7.
+ */
+fun formatIsoDateTime(value: String?): String {
+    if (value.isNullOrBlank()) return "—"
+    val match = Regex("""^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})""").find(value) ?: return value
+    val (year, month, day, hour, minute) = match.destructured
+    return "$hour:$minute $day/$month/$year"
+}
+
 fun formatAccountNumber(number: String): String = number.chunked(4).joinToString(" ")
 
 /** Lời chào theo giờ trong ngày (0-23). */

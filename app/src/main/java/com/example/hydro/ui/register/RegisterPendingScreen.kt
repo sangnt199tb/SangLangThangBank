@@ -49,6 +49,8 @@ fun RegisterPendingScreen(
     onHome: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Kết quả duyệt gửi qua email và thông báo đẩy
+    com.example.hydro.ui.components.RequestNotificationPermission()
     // Nền sáng thì icon thanh trạng thái màu tối (và ngược lại khi dùng giao diện tối)
     StatusBarIcons(darkIcons = !isSystemInDarkTheme())
 

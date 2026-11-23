@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    // Đọc app/google-services.json (project Firebase hust-bank)
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -23,6 +25,15 @@ android {
         // vào gradle.properties, rồi thêm IP đó vào app/src/debug/res/xml/network_security_config.xml
         val apiBaseUrl = providers.gradleProperty("apiBaseUrl").getOrElse("http://localhost:8081/")
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+
+        // VNeID giả lập (Keycloak) cho đăng nhập bằng VNeID. Đổi thì thêm dòng `vneidIssuer=...` vào gradle.properties
+        val vneidIssuer = providers.gradleProperty("vneidIssuer")
+            .getOrElse("https://vneid.sanglangthang.cloud/realms/vneid-realm")
+        buildConfigField("String", "VNEID_ISSUER", "\"$vneidIssuer\"")
+        // Trang VNeID giả lập để khách đồng ý chia sẻ thông tin (vneid-mock). Đổi: `vneidPortalUrl=...` trong gradle.properties
+        val vneidPortalUrl = providers.gradleProperty("vneidPortalUrl")
+            .getOrElse("https://vneid-portal.sanglangthang.cloud/portal")
+        buildConfigField("String", "VNEID_PORTAL_URL", "\"$vneidPortalUrl\"")
     }
 
     buildTypes {
@@ -69,8 +80,17 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
+    implementation(libs.androidx.browser)
+    implementation(libs.androidx.biometric)
+    // Quét QR trên CCCD (luồng mở tài khoản qua VNeID), mô hình đóng gói trong app, không cần Google Play
+    implementation(libs.mlkit.barcode.scanning)
+    implementation(libs.zxing.core)
+    // Thông báo đẩy kết quả mở tài khoản
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     implementation(libs.gson)
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

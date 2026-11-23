@@ -6,12 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hydro.data.api.ApiException
-import com.example.hydro.data.auth.DemoAccounts
 import com.example.hydro.data.ekyc.EkycSession
 import com.example.hydro.data.onboarding.OnboardingRepository
 import com.example.hydro.data.onboarding.STEP_PENDING_REVIEW
 import com.example.hydro.data.onboarding.reviewMessage
-import com.example.hydro.ui.home.toDisplayName
 import kotlinx.coroutines.launch
 
 data class RegisterUiState(
@@ -85,17 +83,6 @@ class RegisterViewModel : ViewModel() {
             try {
                 val result = OnboardingRepository.register(state.username, state.password)
                 val isPendingReview = result.step == STEP_PENDING_REVIEW
-                // Hồ sơ chờ duyệt thì chưa đăng nhập được, nên không thêm vào tài khoản giả lập
-                if (!isPendingReview) {
-                    // TODO: bỏ khi ghép API đăng nhập (auth-api). Lưu tạm để màn đăng nhập giả lập
-                    // đăng nhập được bằng tài khoản vừa tạo (mất khi tắt app)
-                    DemoAccounts.add(
-                        username = state.username,
-                        password = state.password,
-                        fullName = (result.fullName ?: EkycSession.citizenInfo?.fullName)?.let(::toDisplayName)
-                            ?: state.username,
-                    )
-                }
                 // Luồng mở tài khoản đã kết thúc (cả khi chờ duyệt): xoá dữ liệu khỏi bộ nhớ
                 EkycSession.clear()
                 uiState = uiState.copy(

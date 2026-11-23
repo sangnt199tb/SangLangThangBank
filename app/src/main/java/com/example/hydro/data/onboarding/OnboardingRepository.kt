@@ -9,17 +9,27 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.example.hydro.data.api.ApiClient
 import com.example.hydro.data.api.ApiException
 import com.example.hydro.data.api.CheckRequest
-import com.example.hydro.data.api.CitizenRequest
+import com.example.hydro.data.api.ChipSaveRequest
 import com.example.hydro.data.api.ConfirmRequest
+import com.example.hydro.data.api.DocumentInfo
 import com.example.hydro.data.api.IdCardOcr
 import com.example.hydro.data.api.OtpInfo
 import com.example.hydro.data.api.OtpVerifyRequest
 import com.example.hydro.data.api.RegisterRequest
 import com.example.hydro.data.api.RegisterResponse
 import com.example.hydro.data.api.TransactionRequest
+import com.example.hydro.data.api.VneidQrRequest
+import com.example.hydro.data.api.VneidSubmitRequest
+import com.example.hydro.data.ekyc.VneidCard
+import com.example.hydro.data.ekyc.VneidSubmitted
 import com.example.hydro.data.api.apiCall
+import com.example.hydro.data.api.toPdfFile
+import com.example.hydro.data.ekyc.ChipReadResult
 import com.example.hydro.data.ekyc.CitizenInfo
 import com.example.hydro.data.ekyc.EkycSession
+import com.example.hydro.data.ekyc.toCitizenInfo
+import com.example.hydro.data.push.PushNotifications
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -51,10 +61,45 @@ object OnboardingRepository {
         Captcha(response.captchaId, decodeBase64Image(response.imageBase64))
     }
 
-    /** API 2. Thành công thì bắt đầu giao dịch mới (bỏ dữ liệu của giao dịch cũ, nếu có). */
-    suspend fun check(email: String, phone: String, misCode: String?, captchaId: String, captchaAnswer: String) {
+    /** D0. Phiên bản đang hiệu lực của các văn bản khách phải đồng ý. Lỗi hiện trên màn, không popup. */
+    suspend fun documents(): OnboardingDocuments = call(inlineCodes = DOCUMENT_INLINE_CODES) {
+        OnboardingDocuments.from(api.documents().documents.orEmpty()) ?: throw serverError()
+    }
+
+    /** D1. Tệp PDF của một văn bản không có thông tin khách. */
+    suspend fun document(document: DocumentInfo): ByteArray = call(inlineCodes = DOCUMENT_INLINE_CODES) {
+        api.document(document.type.orEmpty(), document.version.orEmpty()).toPdfFile().bytes
+    }
+
+    /** 7a. Hợp đồng có thông tin khách. Lỗi hiện trên màn xác nhận, không popup. */
+    suspend fun contract(): ContractPdf = call(inlineCodes = DOCUMENT_INLINE_CODES) {
+        val file = api.contract(TransactionRequest(transactionId())).toPdfFile()
+        ContractPdf(
+            bytes = file.bytes,
+            sha256 = file.header("X-Contract-Hash") ?: throw serverError(),
+            version = file.header("X-Contract-Version").orEmpty(),
+        )
+    }
+
+    /**
+     * API 2. Thành công thì bắt đầu giao dịch mới (bỏ dữ liệu của giao dịch cũ, nếu có).
+     * [termsVersion], [privacyVersion]: phiên bản (D0) của hai văn bản khách đã tích đồng ý.
+     */
+    suspend fun check(
+        email: String,
+        phone: String,
+        misCode: String?,
+        captchaId: String,
+        captchaAnswer: String,
+        termsVersion: String,
+        privacyVersion: String,
+    ) {
+        // Token để nhận thông báo kết quả; không lấy được thì bỏ qua (vẫn có email)
+        val pushToken = PushNotifications.currentToken()
         val response = call {
-            api.check(CheckRequest(email, phone, misCode, captchaId, captchaAnswer, TERMS_VERSION))
+            api.check(
+                CheckRequest(email, phone, misCode, captchaId, captchaAnswer, termsVersion, privacyVersion, pushToken),
+            )
         }
         EkycSession.startTransaction(response.transactionId)
     }
@@ -107,31 +152,74 @@ object OnboardingRepository {
         }
     }
 
-    /** API 8. Trả tên đăng nhập server gợi ý (nếu có). */
-    suspend fun confirm(info: CitizenInfo): String? = call {
-        val citizen = CitizenRequest(
-            idNumber = info.idNumber,
-            oldIdNumber = info.oldIdNumber,
-            fullName = info.fullName,
-            dateOfBirth = info.dateOfBirth,
-            gender = toApiGender(info.gender),
-            nationality = info.nationality,
-            ethnicity = info.ethnicity.ifBlank { null },
-            religion = info.religion,
-            placeOfOrigin = info.placeOfOrigin,
-            placeOfResidence = info.placeOfResidence,
-            personalIdentification = info.personalIdentification,
-            issueDate = info.issueDate,
-            expiryDate = info.expiryDate.ifBlank { null },
-            fatherName = info.fatherName,
-            motherName = info.motherName,
-        )
-        api.confirm(ConfirmRequest(transactionId(), confirmed = true, citizen = citizen)).suggestedUsername
+    /**
+     * API 6a. Gửi dữ liệu gốc của chip, trả thông tin đã xác minh để hiển thị.
+     * Lỗi về dữ liệu chip hiện ngay trên màn quét để khách quét lại hoặc chụp lại CCCD, không hiện popup.
+     */
+    suspend fun saveChip(result: ChipReadResult): CitizenInfo = call(inlineCodes = CHIP_RETRYABLE_CODES) {
+        val raw = result.raw
+        val response = api.saveChip(ChipSaveRequest(transactionId(), raw.sod, raw.dg2, raw.dg13))
+        (response.citizen ?: throw serverError()).toCitizenInfo(result.portrait)
+    }
+
+    /**
+     * API 8. Trả tên đăng nhập server gợi ý (nếu có). [contractHash]: mã băm tệp hợp đồng khách vừa xem ở 7a.
+     * Hợp đồng đổi hoặc chưa xem: lỗi hiện trên màn để khách xem lại, không popup.
+     */
+    suspend fun confirm(contractHash: String): String? = call(inlineCodes = CONTRACT_INLINE_CODES) {
+        api.confirm(ConfirmRequest(transactionId(), confirmed = true, contractHash = contractHash)).suggestedUsername
     }
 
     /** API 9. */
     suspend fun register(username: String, password: String): RegisterResponse = call {
         api.register(RegisterRequest(transactionId(), username, password))
+    }
+
+    /**
+     * V1. Lỗi do QR (đọc sai, quét nhầm thẻ) hiện ngay trên màn quét để khách quét lại, không hiện popup.
+     */
+    suspend fun scanIdQr(qrData: String): VneidCard = call(inlineCodes = VNEID_QR_RETRYABLE_CODES) {
+        val response = api.scanIdQr(VneidQrRequest(transactionId(), qrData))
+        VneidCard(response.maskedIdNumber.orEmpty(), response.fullName.orEmpty()).also { EkycSession.vneidCard = it }
+    }
+
+    /** V2. Ảnh lỗi hiện trên màn để chụp lại. */
+    suspend fun uploadVneidFace(selfie: ImageBitmap) {
+        val selfieJpeg = selfie.toJpeg(FACE_MAX_WIDTH)
+        call(inlineCodes = VNEID_FACE_RETRYABLE_CODES) {
+            api.uploadVneidFace(
+                transactionId = textPart(transactionId()),
+                selfie = jpegPart("selfie", selfieJpeg),
+                termsAccepted = textPart("true"),
+            )
+        }
+    }
+
+    /** V3. Tên đăng nhập sai hoặc đã có người dùng, VNeID bận: hiện trên màn để khách sửa hoặc thử lại. */
+    suspend fun submitVneid(username: String, contractVersion: String): VneidSubmitted =
+        call(inlineCodes = VNEID_SUBMIT_RETRYABLE_CODES) {
+        val response = api.submitVneid(VneidSubmitRequest(transactionId(), username, contractVersion))
+        VneidSubmitted(
+            username = username,
+            expiresInSeconds = response.expiresInSeconds ?: DEFAULT_VNEID_CONSENT_SECONDS,
+            message = response.message?.vi ?: DEFAULT_VNEID_MESSAGE,
+        ).also { EkycSession.vneidSubmitted = it }
+    }
+
+    /**
+     * V4. Trạng thái hồ sơ VNeID. Không hiện popup, không đổi phiên: lỗi gì (mất mạng, giao dịch đã quá 24 giờ) cũng trả
+     * null để màn chờ giữ trạng thái cũ và hỏi lại sau.
+     */
+    suspend fun vneidStatus(): VneidStatus? {
+        val id = EkycSession.transactionId ?: return null
+        return try {
+            val response = api.getVneidStatus(TransactionRequest(id))
+            response.state?.let { VneidStatus(it, response.message?.vi) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /**

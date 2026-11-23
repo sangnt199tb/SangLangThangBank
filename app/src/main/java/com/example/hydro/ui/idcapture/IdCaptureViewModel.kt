@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hydro.data.api.ApiException
 import com.example.hydro.data.ekyc.ChipAccessKey
+import com.example.hydro.ui.nfc.CHIP_KEY_MISSING_MESSAGE
+import com.example.hydro.ui.nfc.isUsable
 import com.example.hydro.data.ekyc.EkycSession
 import com.example.hydro.data.onboarding.OnboardingRepository
 import com.example.hydro.data.onboarding.toChipKeyDate
@@ -97,12 +99,20 @@ class IdCaptureViewModel : ViewModel() {
             try {
                 OnboardingRepository.uploadIdCard(front, back)
                 val idCard = OnboardingRepository.readIdCard()
-                // Số CCCD, ngày sinh, ngày hết hạn dùng để mở chip: màn quét chip tự điền sẵn
-                EkycSession.chipKey = ChipAccessKey(
+                // Số CCCD, ngày sinh, ngày hết hạn dùng để mở chip: lưu lại cho màn quét chip, không hiện cho khách
+                // xem hay sửa (dữ liệu chip phải đúng thẻ đã chụp)
+                val key = ChipAccessKey(
                     idNumber = idCard.idNumber.orEmpty(),
                     dateOfBirth = toChipKeyDate(idCard.dateOfBirth),
                     expiryDate = toChipKeyDate(idCard.expiryDate),
                 )
+                if (!key.isUsable()) {
+                    // Ba thông tin đều ở mặt trước: bỏ ảnh mặt trước để khách chụp lại
+                    EkycSession.chipKey = null
+                    uiState = uiState.copy(isSubmitting = false, error = CHIP_KEY_MISSING_MESSAGE, front = null)
+                    return@launch
+                }
+                EkycSession.chipKey = key
                 uiState = uiState.copy(isSubmitting = false, isSubmitted = true)
             } catch (e: ApiException) {
                 // Server báo ảnh mặt nào bị lỗi thì bỏ ảnh đó để khách chụp lại

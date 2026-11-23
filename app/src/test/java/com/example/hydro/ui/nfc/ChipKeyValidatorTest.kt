@@ -1,5 +1,6 @@
 package com.example.hydro.ui.nfc
 
+import com.example.hydro.data.ekyc.ChipAccessKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -45,5 +46,14 @@ class ChipKeyValidatorTest {
         assertEquals("15", ChipKeyValidator.formatDateInput("15"))
         assertEquals("15/0", ChipKeyValidator.formatDateInput("150"))
         assertEquals("15/05/1995", ChipKeyValidator.formatDateInput("15051995"))
+    }
+
+    @Test
+    fun chipKeyFromOcrMustBeComplete() {
+        assertTrue(ChipAccessKey("001095012345", "15051995", "15052035").isUsable())
+        assertFalse(ChipAccessKey("", "15051995", "15052035").isUsable())
+        assertFalse(ChipAccessKey("001095012345", "", "15052035").isUsable())
+        assertFalse(ChipAccessKey("001095012345", "15051995", "").isUsable())
+        assertFalse((null as ChipAccessKey?).isUsable())
     }
 }
