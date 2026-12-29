@@ -78,7 +78,7 @@ import kotlinx.coroutines.launch
 /** Thẻ tài khoản đè lên phần đầu màu đỏ một đoạn bằng chừng này. */
 private val HeaderOverlap = 56.dp
 
-/** Các tiện ích trên màn chính. Đã làm: chuyển tiền, quét QR, mở tài khoản số đẹp. */
+/** Các tiện ích trên màn chính. Đã làm: chuyển tiền, quét QR, mở tài khoản số đẹp, thẻ, tiết kiệm, vay. */
 private enum class QuickAction(val label: String, @param:DrawableRes val icon: Int) {
     TRANSFER("Chuyển tiền", R.drawable.ic_transfer),
     QR("Quét QR", R.drawable.ic_qr),
@@ -86,6 +86,8 @@ private enum class QuickAction(val label: String, @param:DrawableRes val icon: I
     BILL("Thanh toán\nhoá đơn", R.drawable.ic_receipt),
     OPEN_ACCOUNT("Mở tài khoản\nsố đẹp", R.drawable.ic_bank),
     CARD("Thẻ", R.drawable.ic_card),
+    SAVING("Tiết kiệm", R.drawable.ic_savings),
+    LOAN("Vay", R.drawable.ic_loan),
 }
 
 /**
@@ -101,6 +103,9 @@ fun HomeScreen(
     onHistory: (balanceVisible: Boolean) -> Unit = {},
     onScanQr: () -> Unit = {},
     onReceiveQr: () -> Unit = {},
+    onCards: () -> Unit = {},
+    onSavings: () -> Unit = {},
+    onLoans: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel(),
 ) {
@@ -130,6 +135,9 @@ fun HomeScreen(
         onHistory = { onHistory(state.isBalanceVisible) },
         onScanQr = onScanQr,
         onReceiveQr = onReceiveQr,
+        onCards = onCards,
+        onSavings = onSavings,
+        onLoans = onLoans,
         onDisableBiometric = viewModel::disableBiometric,
         onOpenContract = viewModel::openContract,
         onStatementEmailChange = viewModel::setStatementEmail,
@@ -170,6 +178,9 @@ private fun HomeContent(
     onHistory: () -> Unit = {},
     onScanQr: () -> Unit = {},
     onReceiveQr: () -> Unit = {},
+    onCards: () -> Unit = {},
+    onSavings: () -> Unit = {},
+    onLoans: () -> Unit = {},
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     onOpenContract: () -> Unit = {},
@@ -265,6 +276,9 @@ private fun HomeContent(
                         QuickAction.OPEN_ACCOUNT -> onOpenAccount()
                         QuickAction.TRANSFER -> onTransfer()
                         QuickAction.QR -> onScanQr()
+                        QuickAction.CARD -> onCards()
+                        QuickAction.SAVING -> onSavings()
+                        QuickAction.LOAN -> onLoans()
                         else -> onFeatureClick(it.label)
                     }
                 })
@@ -509,6 +523,8 @@ private fun QuickActions(onClick: (QuickAction) -> Unit) {
                         modifier = Modifier.weight(1f),
                     )
                 }
+                // Hàng cuối thiếu ô: chừa chỗ trống để các ô giữ nguyên độ rộng
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

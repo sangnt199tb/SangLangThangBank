@@ -17,3 +17,4 @@ local.properties
 
 # SDK đọc chip có bản quyền của nhà cung cấp, không đưa lên git
 /app/libs/*.aar
+/app/google-services.json

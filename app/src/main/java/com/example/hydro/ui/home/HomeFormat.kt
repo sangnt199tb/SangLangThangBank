@@ -45,3 +45,11 @@ fun toDisplayName(fullName: String): String =
 /** Chữ cái hiện trên ảnh đại diện: chữ đầu của tên (từ cuối cùng), ví dụ "Nguyễn Văn An" → "A". */
 fun avatarInitial(fullName: String): String =
     fullName.trim().split(Regex("\\s+")).lastOrNull()?.firstOrNull()?.uppercase() ?: "?"
+
+/** Ngày yyyy-MM-dd thành dd/MM/yyyy; định dạng khác thì giữ nguyên. */
+fun formatIsoDate(value: String?): String {
+    val text = value.orEmpty()
+    val match = Regex("""(\d{4})-(\d{2})-(\d{2}).*""").matchEntire(text) ?: return text
+    val (year, month, day) = match.destructured
+    return "$day/$month/$year"
+}

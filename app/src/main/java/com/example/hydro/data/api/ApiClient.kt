@@ -1,6 +1,8 @@
 package com.example.hydro.data.api
 
 import android.content.Context
+import coil.ImageLoader
+import coil.disk.DiskCache
 import com.example.hydro.BuildConfig
 import com.example.hydro.data.auth.UserSession
 import com.google.gson.Gson
@@ -66,6 +68,33 @@ object ApiClient {
 
     val transfers: TransferApi by lazy { authorizedRetrofit.create(TransferApi::class.java) }
 
+    val cards: CardApi by lazy { authorizedRetrofit.create(CardApi::class.java) }
+
+    val savings: SavingApi by lazy { authorizedRetrofit.create(SavingApi::class.java) }
+
+    val loans: LoanApi by lazy { authorizedRetrofit.create(LoanApi::class.java) }
+
+    @Volatile
+    private var imageLoader: ImageLoader? = null
+
+    /**
+     * Tải ảnh thẻ mẫu qua gateway (cần access token), lưu trên đĩa. Đường dẫn ảnh có phiên bản nên không cần hỏi lại
+     * server ảnh đã lưu. Ảnh không chứa thông tin của khách.
+     */
+    fun images(context: Context): ImageLoader = imageLoader ?: synchronized(this) {
+        imageLoader ?: ImageLoader.Builder(context.applicationContext)
+            .okHttpClient { authorizedClient }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(context.applicationContext.cacheDir.resolve("card_templates"))
+                    .maxSizeBytes(10L * 1024 * 1024)
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .build()
+            .also { imageLoader = it }
+    }
+
     private fun retrofitWith(client: OkHttpClient): Retrofit =
         Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
@@ -105,6 +134,9 @@ fun readTimeoutSeconds(path: String): Int = when {
     // Gửi OTP mất vài giây để gửi email, BE khuyên chờ như API tải ảnh
     path.endsWith("/id-card") || path.endsWith("/register") || path.endsWith("/otp/send") ||
         path.endsWith("/transfer-client/v1/transfers") ||
-        (path.contains("/transfer-client/") && path.endsWith("/confirm")) -> 60
+        (path.contains("/transfer-client/") && path.endsWith("/confirm")) ||
+        // Lệnh thẻ, tiết kiệm, vay: tạo lệnh có thể gửi OTP email, xác nhận đi qua ESB và core
+        path.contains("/card-client/v1/orders") || path.contains("/saving-client/v1/orders") ||
+        path.contains("/loan-client/v1/orders") -> 60
     else -> 30
 }

@@ -55,6 +55,19 @@ import com.example.hydro.ui.vneid.VneidSentScreen
 import com.example.hydro.ui.vneid.VneidSubmitScreen
 import com.example.hydro.ui.vneidlink.VneidLinkScreen
 import com.example.hydro.ui.welcome.WelcomeScreen
+import com.example.hydro.ui.card.CARD_REF_ARG
+import com.example.hydro.ui.card.CardDetailScreen
+import com.example.hydro.ui.card.CardIssueScreen
+import com.example.hydro.ui.card.CardListScreen
+import com.example.hydro.ui.card.CardRepayScreen
+import com.example.hydro.ui.loan.LOAN_ACCOUNT_ARG
+import com.example.hydro.ui.loan.LoanDetailScreen
+import com.example.hydro.ui.loan.LoanListScreen
+import com.example.hydro.ui.loan.LoanOpenScreen
+import com.example.hydro.ui.saving.DEPOSIT_ACCOUNT_ARG
+import com.example.hydro.ui.saving.SavingDetailScreen
+import com.example.hydro.ui.saving.SavingListScreen
+import com.example.hydro.ui.saving.SavingOpenScreen
 
 /** Tên các màn hình (đường dẫn điều hướng). */
 private object Routes {
@@ -86,6 +99,21 @@ private object Routes {
     const val HISTORY = "history?$HISTORY_BALANCE_VISIBLE_ARG={$HISTORY_BALANCE_VISIBLE_ARG}"
     const val QR_SCAN = "qr_scan"
     const val QR_RECEIVE = "qr_receive"
+    const val CARDS = "cards"
+    const val CARD_ISSUE = "card_issue"
+    const val CARD_DETAIL = "card/{$CARD_REF_ARG}"
+    const val CARD_REPAY = "card_repay/{$CARD_REF_ARG}"
+    const val SAVINGS = "savings"
+    const val SAVING_OPEN = "saving_open"
+    const val SAVING_DETAIL = "saving/{$DEPOSIT_ACCOUNT_ARG}"
+    const val LOANS = "loans"
+    const val LOAN_OPEN = "loan_open"
+    const val LOAN_DETAIL = "loan/{$LOAN_ACCOUNT_ARG}"
+
+    fun cardDetail(cardRef: String) = "card/${Uri.encode(cardRef)}"
+    fun cardRepay(cardRef: String) = "card_repay/${Uri.encode(cardRef)}"
+    fun savingDetail(accountNumber: String) = "saving/${Uri.encode(accountNumber)}"
+    fun loanDetail(accountNumber: String) = "loan/${Uri.encode(accountNumber)}"
 
     fun transfer(qr: VietQrData? = null): String {
         if (qr == null) return "transfer"
@@ -116,6 +144,8 @@ private object Routes {
  * - Đăng nhập bằng mật khẩu tạm → Đặt mật khẩu mới → Màn chính.
  * - Đăng nhập (mật khẩu hoặc VNeID) trên máy khác máy đang dùng → Xác thực thiết bị mới (OTP email, khuôn mặt)
  * → Màn chính (mật khẩu tạm: → Đặt mật khẩu mới → Màn chính).
+ * - Màn chính → Thẻ (danh sách) → Phát hành thẻ / Chi tiết thẻ → Trả nợ thẻ tín dụng.
+ * - Màn chính → Tiết kiệm (danh sách sổ) → Mở sổ / Chi tiết sổ.
  */
 @Composable
 fun AppNavHost() {
@@ -418,6 +448,9 @@ fun AppNavHost() {
                 onHistory = { visible -> navController.navigate(Routes.history(visible)) },
                 onScanQr = { navController.navigate(Routes.QR_SCAN) },
                 onReceiveQr = { navController.navigate(Routes.QR_RECEIVE) },
+                onCards = { navController.navigate(Routes.CARDS) },
+                onSavings = { navController.navigate(Routes.SAVINGS) },
+                onLoans = { navController.navigate(Routes.LOANS) },
             )
         }
 
@@ -466,6 +499,86 @@ fun AppNavHost() {
                 },
                 onBack = { navController.popBackStack() },
             )
+        }
+
+        // ---------- Thẻ ----------
+        composable(Routes.CARDS) {
+            CardListScreen(
+                onCard = { ref -> navController.navigate(Routes.cardDetail(ref)) },
+                onIssue = { navController.navigate(Routes.CARD_ISSUE) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.CARD_ISSUE) {
+            // Danh sách thẻ tự tải lại khi hiện lên
+            CardIssueScreen(onDone = { navController.popBackStack() }, onBack = { navController.popBackStack() })
+        }
+
+        composable(
+            route = Routes.CARD_DETAIL,
+            arguments = listOf(navArgument(CARD_REF_ARG) { type = NavType.StringType }),
+        ) {
+            CardDetailScreen(
+                onRepay = { ref -> navController.navigate(Routes.cardRepay(ref)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Routes.CARD_REPAY,
+            arguments = listOf(navArgument(CARD_REF_ARG) { type = NavType.StringType }),
+        ) { entry ->
+            val cardRef = entry.arguments?.getString(CARD_REF_ARG).orEmpty()
+            CardRepayScreen(
+                onDone = {
+                    // Mở lại chi tiết thẻ để thấy dư nợ mới
+                    navController.navigate(Routes.cardDetail(cardRef)) {
+                        popUpTo(Routes.CARD_DETAIL) { inclusive = true }
+                    }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        // ---------- Tiết kiệm ----------
+        composable(Routes.SAVINGS) {
+            SavingListScreen(
+                onDeposit = { number -> navController.navigate(Routes.savingDetail(number)) },
+                onOpen = { navController.navigate(Routes.SAVING_OPEN) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.SAVING_OPEN) {
+            SavingOpenScreen(onDone = { navController.popBackStack() }, onBack = { navController.popBackStack() })
+        }
+
+        composable(
+            route = Routes.SAVING_DETAIL,
+            arguments = listOf(navArgument(DEPOSIT_ACCOUNT_ARG) { type = NavType.StringType }),
+        ) {
+            SavingDetailScreen(onDone = { navController.popBackStack() }, onBack = { navController.popBackStack() })
+        }
+
+        // ---------- Vay ----------
+        composable(Routes.LOANS) {
+            LoanListScreen(
+                onLoan = { number -> navController.navigate(Routes.loanDetail(number)) },
+                onOpen = { navController.navigate(Routes.LOAN_OPEN) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.LOAN_OPEN) {
+            LoanOpenScreen(onDone = { navController.popBackStack() }, onBack = { navController.popBackStack() })
+        }
+
+        composable(
+            route = Routes.LOAN_DETAIL,
+            arguments = listOf(navArgument(LOAN_ACCOUNT_ARG) { type = NavType.StringType }),
+        ) {
+            LoanDetailScreen(onDone = { navController.popBackStack() }, onBack = { navController.popBackStack() })
         }
 
         composable(Routes.BIOMETRIC_ENROLL) {

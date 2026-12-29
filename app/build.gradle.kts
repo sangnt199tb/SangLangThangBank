@@ -80,6 +80,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
+    implementation(libs.coil.compose)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.biometric)
     // Quét QR trên CCCD (luồng mở tài khoản qua VNeID), mô hình đóng gói trong app, không cần Google Play
